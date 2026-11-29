@@ -37,7 +37,7 @@ class Knowledge:
     exposed: bool = False
 
 
-def sight_sample(actor, target, geometry, memory, *, time=0.0, reach=SIGHT_RANGE):
+def sight_sample(actor, target, geometry, memory, *, time=0.0, reach=SIGHT_RANGE, clear=None):
     floor = actor.position.floor
     if target.hp <= 0 or floor != target.position.floor or time < actor.blinded_until:
         return
@@ -45,7 +45,8 @@ def sight_sample(actor, target, geometry, memory, *, time=0.0, reach=SIGHT_RANGE
     distance = math.hypot(dx, dy)
     sight_range = reach + (SIGHT_RETENTION_MARGIN if memory.exposed or memory.visible else 0.0)
     alignment = (dx * math.cos(actor.facing) + dy * math.sin(actor.facing)) / distance if distance else 1.0
-    if distance <= sight_range and alignment >= 0.5 and geometry.sight_clear(actor.xy, target.xy, floor=floor):
+    if distance <= sight_range and alignment >= 0.5 and (
+            clear if clear is not None else geometry.sight_clear(actor.xy, target.xy, floor=floor)):
         return distance, alignment
 
 

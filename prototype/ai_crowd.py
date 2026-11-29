@@ -1,11 +1,14 @@
 """주변 개체만 ORCA에 전달한다. 월드 좌표는 각 병사의 로컬 좌표로 변환한다."""
 
 from collections import OrderedDict, defaultdict
+from heapq import nsmallest
 import math
 
 from navground import core
 
 from .geometry import Rect
+
+MAX_ORCA_NEIGHBORS = 8
 
 
 class CrowdMotion:
@@ -81,6 +84,10 @@ class CrowdMotion:
                 continue
             if not nearby:
                 continue
+            # 충돌 자체는 모든 nearby로 검사한다. ORCA 제약만 가까운 개체로 제한한다.
+            orca_nearby = (nearby if len(nearby) <= MAX_ORCA_NEIGHBORS else
+                           nsmallest(MAX_ORCA_NEIGHBORS, nearby, key=lambda other:
+                                     (positions[other.id][0] - x) ** 2 + (positions[other.id][1] - y) ** 2))
             length = math.hypot(*intent.direction)
             dx, dy = (value / length for value in intent.direction)
             area = Rect(x - reach, y - reach, reach * 2, reach * 2)
@@ -103,7 +110,7 @@ class CrowdMotion:
             behavior.target = core.Target(direction=intent.direction, speed=speed)
             state = behavior.environment_state
             neighbors, obstacles = [], []
-            for index, other in enumerate(nearby):
+            for index, other in enumerate(orca_nearby):
                 other_x, other_y = positions[other.id]
                 position = (other_x - origin_x, other_y - origin_y)
                 if other.id in moving:

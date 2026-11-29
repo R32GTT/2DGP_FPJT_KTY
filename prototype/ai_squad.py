@@ -1,5 +1,7 @@
 """분대 보고·배치·통과 대기와 수색 후 집결을 조정한다."""
 
+from collections import Counter, defaultdict
+
 from .ai_state import MoveRequest
 import math
 from time import perf_counter
@@ -21,6 +23,26 @@ class SquadCoordinator:
         self.approaches = {}
         self.approach_jobs = {}
         self.assign_at = 0.0
+        self._tick_actors = None
+
+    def begin_tick(self, actors):
+        self._tick_actors = actors
+        self._local_grid = defaultdict(list)
+        self._local_population = Counter()
+        self._local_sight = {}
+        self._reported_local = {}
+        for index, actor in enumerate(actors):
+            if actor.hp <= 0:
+                continue
+            floor = actor.position.floor
+            self._local_grid[actor.team, floor, math.floor(actor.xy[0] / 16), math.floor(actor.xy[1] / 16)].append((index, actor))
+            self._local_population[actor.team, floor] += 1
+
+    def end_tick(self):
+        self._tick_actors = None
+        self._local_grid = None
+        self._local_sight = None
+        self._reported_local = None
 
     @staticmethod
     def report_point(brain):
@@ -28,10 +50,17 @@ class SquadCoordinator:
 
     def report_sighting(self, actor, brain, actors, time, *, local_only=False):
         point = self.report_point(brain)
-        receivers = self.receivers(actor, actors, local_only=local_only)
+        key = brain.incident if brain.incident in self.incidents else actor.id
+        covered = None
+        if local_only and self._tick_actors is actors:
+            report = actor.team, actor.position.floor, key, point, brain.memory.seen_at
+            covered = self._reported_local.setdefault(report, set())
+        if covered is not None and len(covered) >= self._local_population[actor.team, actor.position.floor]:
+            receivers = []
+        else:
+            receivers = self.receivers(actor, actors, local_only=local_only, exclude=covered)
         if not receivers:
             return
-        key = brain.incident if brain.incident in self.incidents else actor.id
         incident = self.incidents.get(key)
         if incident is None:
             incident = self.incidents[key] = Incident(time, point)
@@ -44,6 +73,8 @@ class SquadCoordinator:
             incident.sighting_at, incident.reporter = brain.memory.seen_at, actor.id
         incident.updated_at = time
         for member in (actor, *receivers):
+            if covered is not None and member.id in covered:
+                continue
             ally = self.brains[member.id]
             ally.combat.combat_alert_until = time + config.COMBAT_ALERT_SECONDS
             ally.incident = key
@@ -54,13 +85,36 @@ class SquadCoordinator:
                     ally.sense_at = min(ally.sense_at, time)
                 ally.memory.report_source = incident.reporter
                 ally.memory.reported_at = incident.sighting_at
+            if covered is not None:
+                covered.add(member.id)
 
-    def receivers(self, actor, actors, *, local_only=False):
-        return [other for other in actors if other.id != actor.id and other.hp > 0 and other.team == actor.team
-            and ((other.position.floor == actor.position.floor and math.dist(actor.xy, other.xy) <= 14
-                  and self.world.geometry.raycast(actor.xy, other.xy) is None)
-                 or (not local_only and math.dist(actor.xy, other.xy) <= 75
-                     and self.can_radio and self.can_radio(actor, other)))]
+    def receivers(self, actor, actors, *, local_only=False, exclude=None):
+        candidates = actors
+        if local_only and self._tick_actors is actors:
+            x, y = actor.xy
+            floor = actor.position.floor
+            candidates = sorted((entry for cx in range(math.floor((x - 14) / 16), math.floor((x + 14) / 16) + 1)
+                                 for cy in range(math.floor((y - 14) / 16), math.floor((y + 14) / 16) + 1)
+                                 for entry in self._local_grid.get((actor.team, floor, cx, cy), ())), key=lambda entry: entry[0])
+            candidates = [other for _, other in candidates]
+        result = []
+        for other in candidates:
+            if (other.id == actor.id or other.hp <= 0 or other.team != actor.team
+                    or exclude is not None and other.id in exclude):
+                continue
+            local = other.position.floor == actor.position.floor and math.dist(actor.xy, other.xy) <= 14
+            if local:
+                if self._tick_actors is actors:
+                    pair = tuple(sorted((actor.id, other.id)))
+                    if pair not in self._local_sight:
+                        self._local_sight[pair] = self.world.geometry.raycast(actor.xy, other.xy) is None
+                    local = self._local_sight[pair]
+                else:
+                    local = self.world.geometry.raycast(actor.xy, other.xy) is None
+            if local or (not local_only and math.dist(actor.xy, other.xy) <= 75
+                         and self.can_radio and self.can_radio(actor, other)):
+                result.append(other)
+        return result
 
     def report_inspection(self, actor, brain, actors, cue, time):
         report = brain.search.reported_check
@@ -255,7 +309,8 @@ class SquadCoordinator:
     def move_approaches(self, groups, time, budget, motion, search):
         active = {key: plan for key, plan in self.approaches.items() if time < plan.valid_until}
         pending_jobs = {}
-        deadline = perf_counter() + 0.006
+        planning_slice = 0.002 if len(groups) >= 32 else 0.004 if len(groups) >= 12 else 0.006
+        deadline = perf_counter() + planning_slice
         nav, revision = self.world.navigation, self.world.revision
         for key, requests in groups.items():
             investigating = key[-1] != "advance"

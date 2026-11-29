@@ -2,9 +2,7 @@
 
 import math
 
-from py_trees.behaviour import Behaviour
 from py_trees.common import Status
-from py_trees.composites import Selector
 
 from .ai_state import (
     ActionPlan, ApproachMove, Brain, Incident, Intent, MoveRequest, SearchCue, Situation,
@@ -17,6 +15,7 @@ from .ai_crowd import CrowdMotion
 from .cover import CoverFinder
 from .door_traffic import DoorTraffic
 from .perception import (INSPECT_THRESHOLD, NOTICE_THRESHOLD, SOUND_MEMORY_SECONDS, SIGHT_RANGE,
+                         SIGHT_RETENTION_MARGIN,
                          hear, sight_sample, update_vision)
 
 from . import ai_config as config
@@ -115,7 +114,7 @@ class EnemyAI:
         for key, patrol in patrols.items():
             self.brains[key] = Brain(patrol)
 
-    def _sense_actor(self, actor, brain, player, time, previous_facing, player_motion):
+    def _sense_actor(self, actor, brain, player, time, previous_facing, player_motion, *, clear_sight=None, reach=None):
         memory = brain.memory
         brain.look.point, brain.look.reason, brain.look.sample = None, "", None
         self.search.refresh_failure(actor, brain)
@@ -128,15 +127,17 @@ class EnemyAI:
             if time >= brain.sense_at:
                 was_visible = memory.visible
                 last_seen_at = memory.seen_at
-                reach = self.sight_reach(actor) if self.sight_reach else SIGHT_RANGE
-                sample = sight_sample(actor, player, self.world.geometry, memory, time=time, reach=reach)
+                reach = reach if reach is not None else self.sight_reach(actor) if self.sight_reach else SIGHT_RANGE
+                sample = sight_sample(actor, player, self.world.geometry, memory, time=time, reach=reach,
+                                      clear=clear_sight)
                 # 순찰 방향에서 먼저 확인하고, 발견하지 못했을 때 소리 쪽도 살핀다.
                 fresh_incoming = situation.incoming is not None and time - brain.combat.incoming_at < 1
                 if sample is None and (fresh_incoming or situation.fresh_sound):
                     look = situation.incoming if fresh_incoming else memory.last_sound
                     face(actor, look)
                     actor.facing = turn_toward(previous_facing[actor.id], actor.facing, 1 / 60)
-                    sample = sight_sample(actor, player, self.world.geometry, memory, time=time, reach=reach)
+                    sample = sight_sample(actor, player, self.world.geometry, memory, time=time, reach=reach,
+                                          clear=clear_sight)
                 light = self.light_at(actor, player.position) if sample is not None and self.light_at else 1.0
                 update_vision(player, memory, time, sample,
                               alert=situation.investigating or situation.confirmed or memory.suspicion >= 0.3,
@@ -510,6 +511,7 @@ class EnemyAI:
 
     def update(self, actors, player, time, *, player_motion=1.0):
         self.search.begin_tick()
+        self.squad.begin_tick(actors)
         intents, budget = {}, 1
         approach_looks = {}
         approaches = {}
@@ -517,11 +519,34 @@ class EnemyAI:
         self.squad.unblock_search(actors, time)
         self.near_count = 0
         previous_facing = {actor.id: actor.facing for actor in actors}
-        for actor in sorted(actors, key=lambda actor: math.dist(actor.xy, player.xy)):
+        px, py = player.xy
+        ordered = sorted(actors, key=lambda actor: (actor.position.x - px) ** 2 + (actor.position.y - py) ** 2)
+        candidates, reaches = [], {}
+        if player.hp > 0:
+            for actor in ordered:
+                brain = self.brains[actor.id]
+                if (actor.hp <= 0 or actor.position.floor != player.position.floor
+                        or time < brain.sense_at or time < actor.blinded_until):
+                    continue
+                reach = self.sight_reach(actor) if self.sight_reach else SIGHT_RANGE
+                reaches[actor.id] = reach
+                margin = SIGHT_RETENTION_MARGIN if brain.memory.exposed or brain.memory.visible else 0
+                dx, dy = px - actor.position.x, py - actor.position.y
+                distance_squared = dx * dx + dy * dy
+                facing_dot = dx * math.cos(actor.facing) + dy * math.sin(actor.facing)
+                if (distance_squared <= (reach + margin) ** 2
+                        and facing_dot >= 0 and facing_dot * facing_dot >= distance_squared * 0.25):
+                    candidates.append(actor)
+        sight = (dict(zip((actor.id for actor in candidates),
+                          self.world.geometry.sight_flags((px, py), [actor.xy for actor in candidates],
+                                                          floor=player.position.floor)))
+                 if len(candidates) > 3 else {})
+        for actor in ordered:
             if actor.hp <= 0:
                 continue
             brain, intent = self.brains[actor.id], Intent()
-            situation = self._sense_actor(actor, brain, player, time, previous_facing, player_motion)
+            situation = self._sense_actor(actor, brain, player, time, previous_facing, player_motion,
+                                          clear_sight=sight.get(actor.id), reach=reaches.get(actor.id))
             if situation.distant:
                 if time < brain.far_at:
                     continue
@@ -549,36 +574,31 @@ class EnemyAI:
         self.crowd.apply(actors, intents, time, self.brains,
                          controlled={passage.actor_id for passage in self.door_traffic.passages.values()})
         self._finish_looks(actors, intents, approach_looks, time, previous_facing)
+        self.combat.blocked_search_budget = 4 if self.near_count >= 64 else 8 if self.near_count >= 32 else None
+        self.squad.end_tick()
         return intents
 
 
-class DecisionTask(Behaviour):
-    """진행 중인 행동을 선택하고, 우선순위 변경 때 해당 예약만 반납한다."""
-
-    def __init__(self, decision, action):
-        super().__init__(action.__name__.removeprefix("_act_"))
-        self.decision, self.action = decision, action
-
-    def update(self):
-        plan = self.action(*self.decision.frame)
-        if plan is None:
-            return Status.FAILURE
-        self.decision.plan = plan
-        return Status.RUNNING
-
-    def terminate(self, new_status):
-        if new_status is Status.INVALID and self.name == "search":
-            actor, brain, *_ = self.decision.frame
-            execution = brain.search.task.execution
-            if execution is not None:
-                execution.stop(Status.INVALID)
-
-
 class ActorDecision:
+    """우선순위대로 행동을 선택하고, 선점된 수색 예약만 반납한다."""
+
     def __init__(self, actions):
-        self.root = Selector("enemy", memory=False, children=[DecisionTask(self, action) for action in actions])
+        self.actions = tuple(actions)
+        self.current = None
+        self.plan = None
 
     def choose(self, *frame):
-        self.frame = frame
-        self.root.tick_once()
+        previous = self.current
+        for index, action in enumerate(self.actions):
+            plan = action(*frame)
+            if plan is None:
+                continue
+            if previous is not None and index < previous and self.actions[previous].__name__ == "_act_search":
+                execution = frame[1].search.task.execution
+                if execution is not None:
+                    execution.stop(Status.INVALID)
+            self.current = index
+            self.plan = plan
+            return plan
+        self.current = None
         return self.plan
