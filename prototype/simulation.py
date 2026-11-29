@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import math
+from zlib import crc32
 
 from campaign.models import Position
 
@@ -757,10 +758,18 @@ class PlaySimulation:
                         and self.combat.fire(actor, self.world, self.time)):
                     self.ai.brains[actor.id].combat.fire_at = self.time + 0.7
             elif intent.fire:
+                brain = self.ai.brains[actor.id]
+                if (self.ai.near_count >= 64 and self.time < brain.combat.blocked_check_at
+                        and brain.combat.blocked_check_revision == self.world.revision):
+                    continue
                 if self.combat.clear_fire_line(actor, self.player, self.world):
+                    brain.combat.blocked_check_at = 0.0
                     if self.combat.fire(actor, self.world, self.time):
                         self.ai.combat.record_shot(actor, self.time)
                 else:
+                    if self.ai.near_count >= 64:
+                        brain.combat.blocked_check_at = self.time + 0.08 + (crc32(actor.id.encode()) % 7) * 0.01
+                        brain.combat.blocked_check_revision = self.world.revision
                     self.ai.combat.record_blocked_shot(
                         actor, self.player.xy, self.time,
                         lambda point: self.combat.clear_fire_line(actor, self.player, self.world, origin=point),

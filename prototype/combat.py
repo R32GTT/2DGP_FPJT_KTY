@@ -6,6 +6,7 @@ import math
 import random
 
 from .geometry import Collider, Rect, SpatialIndex, segment_distance
+from .spatial import BoundsIndex
 from .weapons import weapon_pose
 
 
@@ -22,7 +23,8 @@ class Combat:
         self.events = events
         self.transports = transports
         self.traces = deque(maxlen=128)
-        self.actor_indexes = defaultdict(SpatialIndex)
+        # 병사는 매 틱 위치가 바뀌고 한 지점에 밀집할 수 있어 정적 지형용 그리드가 역효과를 낸다.
+        self.actor_indexes = defaultdict(lambda: SpatialIndex(index=BoundsIndex()))
         self.actors = {}
         self._fallen = set()
         self.shots = self.hits = 0

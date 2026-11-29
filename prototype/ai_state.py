@@ -90,6 +90,8 @@ class CombatState:
     fire_at: float = 0.0
     fired_at: float = -1000.0
     blocked_fire_at: float | None = None
+    blocked_check_at: float = 0.0
+    blocked_check_revision: int = -1
     burst: int = 0
     action: str = ""
     action_goal: tuple | None = None

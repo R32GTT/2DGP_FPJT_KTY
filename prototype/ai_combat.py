@@ -8,6 +8,7 @@ from . import ai_config as config
 class CombatController:
     def __init__(self, world, brains, cover_finder):
         self.world, self.brains, self.cover_finder = world, brains, cover_finder
+        self.blocked_search_budget = None
 
     def has_support(self, actor, brain, actors, threat, time):
         return any(other.id != actor.id and other.hp > 0
@@ -28,6 +29,10 @@ class CombatController:
         if (time - combat.blocked_fire_at < 0.4 or combat.action == "pin"
                 or (combat.action == "reposition" and time < combat.action_until)):
             return
+        if self.blocked_search_budget == 0:
+            return
+        if self.blocked_search_budget is not None:
+            self.blocked_search_budget -= 1
         goal = self.cover_finder.peek(actor, threat, clear_from=clear_from)
         if goal is None and combat.action in {"advance", "flank"}:
             combat.blocked_fire_at = time
