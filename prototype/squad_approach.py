@@ -97,18 +97,29 @@ def approach_steps(nav, members, target, distance, *, investigating=False, previ
             observed = math.dist(actor.xy, target)
             spread_points = [(actor.xy[0] - dy * side, actor.xy[1] + dx * side) for side in (-spacing / 2, spacing / 2)]
             can_spread = any(nav.walkable(p) and nav.clear(actor.xy, p) for p in spread_points)
+            prepared, segments, via_points = [], [], []
             for goal, side, depth, row in slots:
                 forward = (goal[0] - actor.xy[0]) * dx + (goal[1] - actor.xy[1]) * dy
                 gap = min(forward * 0.65, math.sqrt(max(0, observed ** 2 - side ** 2)) - depth)
                 via = (goal[0] - dx * gap, goal[1] - dy * gap) if gap >= 1 else None
+                segment = len(segments)
+                via_index = len(via_points) if via is not None else None
+                if via is not None:
+                    via_points.append(via)
+                    segments.extend(((actor.xy, via), (via, goal)))
+                else:
+                    segments.append((actor.xy, goal))
+                prepared.append((goal, side, row, via, via_index, segment))
+            clear = nav.clear_many(segments) if can_spread else ()
+            walkable = nav.walkable_many(via_points) if can_spread else ()
+            visible = (nav.geometry.sight_flags(target, via_points)
+                       if can_spread and not investigating else ())
+            for goal, side, row, via, via_index, segment in prepared:
                 order = ApproachOrder(goal, via)
-                valid = can_spread
-                if valid and via is not None:
-                    valid = nav.walkable(via) and nav.clear(actor.xy, via) and nav.clear(via, goal)
-                    if valid and not investigating:
-                        valid = nav.geometry.raycast(via, target, category="sight") is None
-                elif valid:
-                    valid = nav.clear(actor.xy, goal)
+                valid = can_spread and clear[segment]
+                if via_index is not None:
+                    valid = (valid and clear[segment + 1] and walkable[via_index]
+                             and (investigating or visible[via_index]))
                 row_options.append(order if valid else None)
                 row_costs.append(math.dist(actor.xy, goal) + row * distance * 2 + max(0, abs(side) - distance) * 1e3 if valid else 1e12)
                 yield

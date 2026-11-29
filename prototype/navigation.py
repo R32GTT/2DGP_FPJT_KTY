@@ -4,7 +4,7 @@ from collections import OrderedDict
 import heapq
 import math
 
-from shapely import box
+from shapely import LineString, Point, box
 
 from .actors import Actor
 from .geometry import Rect
@@ -40,6 +40,24 @@ class Navigation:
         return self.geometry.raycast(start, end, padding=padding, category="movement",
                                      ignore_doors=ignore_doors) is None
 
+    def clear_many(self, segments, *, ignore_doors=False, clearance=None):
+        """Check independent movement segments in one spatial-index query."""
+        if not segments:
+            return []
+        padding = self.clearance if clearance is None else clearance
+        shapes = [(box(min(start[0], end[0]) - padding, min(start[1], end[1]) - padding,
+                       max(start[0], end[0]) + padding, max(start[1], end[1]) + padding)
+                   if padding else Point(start) if start == end else LineString((start, end)))
+                  for start, end in segments]
+        valid = [True] * len(segments)
+        for row, collider in self.geometry.index.candidate_pairs(shapes):
+            if (valid[row] and collider.active and "movement" in collider.blocks
+                    and not (ignore_doors and collider.kind == "door"
+                             and (ignore_doors == "all" or collider.ai_access))
+                    and collider.rect.expanded(padding).segment_entry(*segments[row]) is not None):
+                valid[row] = False
+        return valid
+
     def walkable(self, point, allow_doors=False):
         if self.bounds is not None:
             bounds = self.bounds.expanded(-self.clearance)
@@ -61,6 +79,8 @@ class Navigation:
             indices.append(index)
             shapes.append(box(x - self.clearance, y - self.clearance,
                               x + self.clearance, y + self.clearance))
+        if not shapes:
+            return valid
         for row, collider in self.geometry.index.candidate_pairs(shapes):
             index = indices[row]
             if (valid[index] and collider.active and "movement" in collider.blocks
