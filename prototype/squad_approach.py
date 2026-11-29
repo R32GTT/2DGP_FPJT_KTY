@@ -26,6 +26,13 @@ class ApproachOrder:
                  all(nav.geometry.raycast(p, target, category="sight") is None for p in points)))
 
 
+@dataclass(frozen=True)
+class ApproachMember:
+    id: str
+    xy: tuple
+    radius: float
+
+
 @dataclass
 class SquadApproach:
     target: tuple
@@ -46,7 +53,8 @@ def _bands():
                 yield row, column
 
 
-def assign_approach(nav, members, target, distance, *, investigating=False, previous=None, occupied=(), heading=None):
+def approach_steps(nav, members, target, distance, *, investigating=False, previous=None, occupied=(), heading=None):
+    """Yield after each candidate so a caller can spread assignment across frames."""
     orders = {a.id: previous.get(a.id) if previous else None for a in members}
     pending = [a for a in members if orders[a.id] is None]
     center = tuple(sum(a.xy[i] for a in members) / len(members) for i in range(2))
@@ -61,12 +69,26 @@ def assign_approach(nav, members, target, distance, *, investigating=False, prev
     for preferred in (2.8, 1.8, 1.0):
         spacing = max(preferred, clearance)
         slots = []
-        for row, column in islice(_bands(), max(24, len(members) * 8)):
-            side = column * spacing
-            depth = math.sqrt(max(0, distance ** 2 - side ** 2)) + row * spacing
-            goal = (target[0] - dx * depth - dy * side, target[1] - dy * depth + dx * side)
-            if nav.walkable(goal) and all(math.dist(goal, p) >= spacing - 1e-8 for p in reserved):
-                slots.append((goal, side, depth, row))
+        bands = list(islice(_bands(), max(24, len(members) * 8)))
+        for start in range(0, len(bands), 32):
+            candidates = []
+            for row, column in bands[start:start + 32]:
+                side = column * spacing
+                depth = math.sqrt(max(0, distance ** 2 - side ** 2)) + row * spacing
+                goal = (target[0] - dx * depth - dy * side, target[1] - dy * depth + dx * side)
+                if all(math.dist(goal, p) >= spacing - 1e-8 for p in reserved):
+                    candidates.append((goal, side, depth, row))
+            walkable = nav.walkable_many([entry[0] for entry in candidates])
+            candidates = [entry for entry, clear in zip(candidates, walkable) if clear]
+            if investigating:
+                for entry in candidates:
+                    if nav.clear(entry[0], target):
+                        slots.append(entry)
+                    yield
+            else:
+                visible = nav.geometry.sight_flags(target, [entry[0] for entry in candidates])
+                slots.extend(entry for entry, clear in zip(candidates, visible) if clear)
+            yield
         if not slots:
             continue
         options, costs = [], []
@@ -80,9 +102,16 @@ def assign_approach(nav, members, target, distance, *, investigating=False, prev
                 gap = min(forward * 0.65, math.sqrt(max(0, observed ** 2 - side ** 2)) - depth)
                 via = (goal[0] - dx * gap, goal[1] - dy * gap) if gap >= 1 else None
                 order = ApproachOrder(goal, via)
-                valid = can_spread and order.reachable(nav, actor.xy, target, investigating=investigating)
+                valid = can_spread
+                if valid and via is not None:
+                    valid = nav.walkable(via) and nav.clear(actor.xy, via) and nav.clear(via, goal)
+                    if valid and not investigating:
+                        valid = nav.geometry.raycast(via, target, category="sight") is None
+                elif valid:
+                    valid = nav.clear(actor.xy, goal)
                 row_options.append(order if valid else None)
                 row_costs.append(math.dist(actor.xy, goal) + row * distance * 2 + max(0, abs(side) - distance) * 1e3 if valid else 1e12)
+                yield
             options.append(row_options)
             costs.append(row_costs)
         rows, columns = linear_sum_assignment(costs)
@@ -96,3 +125,13 @@ def assign_approach(nav, members, target, distance, *, investigating=False, prev
         if all(best.values()):
             break
     return best
+
+
+def assign_approach(nav, members, target, distance, *, investigating=False, previous=None, occupied=(), heading=None):
+    steps = approach_steps(nav, members, target, distance, investigating=investigating,
+                           previous=previous, occupied=occupied, heading=heading)
+    while True:
+        try:
+            next(steps)
+        except StopIteration as result:
+            return result.value

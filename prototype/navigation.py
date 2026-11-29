@@ -4,6 +4,8 @@ from collections import OrderedDict
 import heapq
 import math
 
+from shapely import box
+
 from .actors import Actor
 from .geometry import Rect
 from .spatial import BoundsIndex
@@ -44,6 +46,28 @@ class Navigation:
             if not (bounds.x <= point[0] <= bounds.right and bounds.y <= point[1] <= bounds.bottom):
                 return False
         return self.clear(point, point, ignore_doors=allow_doors)
+
+    def walkable_many(self, points, allow_doors=False):
+        """Check point clearance with one spatial-index query for the batch."""
+        if not points:
+            return []
+        valid = [True] * len(points)
+        indices, shapes = [], []
+        bounds = self.bounds.expanded(-self.clearance) if self.bounds is not None else None
+        for index, (x, y) in enumerate(points):
+            if bounds is not None and not (bounds.x <= x <= bounds.right and bounds.y <= y <= bounds.bottom):
+                valid[index] = False
+                continue
+            indices.append(index)
+            shapes.append(box(x - self.clearance, y - self.clearance,
+                              x + self.clearance, y + self.clearance))
+        for row, collider in self.geometry.index.candidate_pairs(shapes):
+            index = indices[row]
+            if (valid[index] and collider.active and "movement" in collider.blocks
+                    and not (allow_doors and collider.kind == "door" and collider.ai_access)
+                    and collider.rect.expanded(self.clearance).segment_entry(points[index], points[index]) is not None):
+                valid[index] = False
+        return valid
 
     def nearby_goals(self, goal, allow_doors):
         if self.walkable(goal, allow_doors):

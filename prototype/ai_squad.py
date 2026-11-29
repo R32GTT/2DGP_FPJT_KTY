@@ -2,13 +2,14 @@
 
 from .ai_state import MoveRequest
 import math
+from time import perf_counter
 
 from scipy.optimize import linear_sum_assignment
 from scipy.spatial import cKDTree
 
 from .ai_state import Incident, SearchCue
 from .geometry import segment_distance
-from .squad_approach import SquadApproach, assign_approach
+from .squad_approach import ApproachMember, SquadApproach, approach_steps
 
 from . import ai_config as config
 
@@ -18,6 +19,7 @@ class SquadCoordinator:
         self.world, self.brains, self.incidents = world, brains, incidents
         self.can_radio = can_radio
         self.approaches = {}
+        self.approach_jobs = {}
         self.assign_at = 0.0
 
     @staticmethod
@@ -252,6 +254,8 @@ class SquadCoordinator:
 
     def move_approaches(self, groups, time, budget, motion, search):
         active = {key: plan for key, plan in self.approaches.items() if time < plan.valid_until}
+        pending_jobs = {}
+        deadline = perf_counter() + 0.006
         nav, revision = self.world.navigation, self.world.revision
         for key, requests in groups.items():
             investigating = key[-1] != "advance"
@@ -285,10 +289,35 @@ class SquadCoordinator:
                             for order in other_plan.orders.values() if order is not None]
                 center = tuple(sum(a.xy[i] for a in members) / len(members) for i in range(2))
                 heading = plan.heading if plan is not None else math.atan2(anchor[1] - center[1], anchor[0] - center[0])
-                orders = assign_approach(nav, members, anchor, distance, investigating=investigating,
-                    previous=plan.orders if plan is not None else None, occupied=occupied, heading=heading)
-                retry_at = time + config.APPROACH_RETRY_SECONDS if any(order is None for order in orders.values()) else math.inf
-                plan = SquadApproach(anchor, revision, orders, retry_at, heading=heading)
+                snapshot = tuple(ApproachMember(a.id, a.xy, a.radius) for a in members)
+                signature = (revision, anchor, heading, investigating, tuple(occupied),
+                             tuple(member.id for member in snapshot))
+                job = self.approach_jobs.get(key)
+                if (job is None or job[0] != signature or
+                        any(math.dist(old.xy, new.xy) > 3 for old, new in zip(job[1], snapshot))):
+                    steps = approach_steps(nav, snapshot, anchor, distance, investigating=investigating,
+                                           previous=plan.orders.copy() if plan is not None else None,
+                                           occupied=occupied, heading=heading)
+                    job = signature, snapshot, steps
+                steps = job[2]
+                finished = False
+                if perf_counter() < deadline:
+                    for _ in range(128):
+                        if perf_counter() >= deadline:
+                            break
+                        try:
+                            next(steps)
+                        except StopIteration as result:
+                            orders = result.value
+                            finished = True
+                            break
+                if finished:
+                    retry_at = time + config.APPROACH_RETRY_SECONDS if any(order is None for order in orders.values()) else math.inf
+                    plan = SquadApproach(anchor, revision, orders, retry_at, heading=heading)
+                else:
+                    pending_jobs[key] = job
+                    if plan is None:
+                        plan = SquadApproach(anchor, revision, {a.id: None for a in members}, time, heading=heading)
             if plan is not None:
                 plan.valid_until = time + 14
                 active[key] = plan
@@ -317,3 +346,4 @@ class SquadCoordinator:
                 if move.priority:
                     search.pace_indoor_movement(actor, brain, intent, time, independent_look=True)
         self.approaches = active
+        self.approach_jobs = pending_jobs

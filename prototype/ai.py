@@ -108,6 +108,7 @@ class EnemyAI:
         self.brains.clear()
         self.incidents.clear()
         self.squad.approaches.clear()
+        self.squad.approach_jobs.clear()
         self.squad.assign_at = 0.0
         self.door_traffic = DoorTraffic()
         self.crowd = CrowdMotion(self.world)
