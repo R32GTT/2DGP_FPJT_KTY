@@ -18,11 +18,13 @@ class SettingsTests(unittest.TestCase):
             self.assertEqual(settings.rebind("fire", Binding("mouse", sdl2.SDL_BUTTON_RIGHT)), "aim")
             self.assertEqual(settings.rebind("move_up", Binding("key", sdl2.SDLK_k)), "ir_laser")
             settings.window_mode = "borderless"
+            settings.profile_cpu = True
             settings.save()
 
             restored = load_settings(path)
             self.assertEqual(restored.bindings, settings.bindings)
             self.assertEqual(restored.window_mode, "borderless")
+            self.assertTrue(restored.profile_cpu)
             self.assertEqual(restored.action_for_mouse(sdl2.SDL_BUTTON_RIGHT), "fire")
             self.assertTrue(restored.held("move_up", {sdl2.SDLK_k}, set()))
             self.assertIn("마우스", binding_name(restored.bindings["fire"]))

@@ -13,7 +13,7 @@ from .settings import (ACTION_NAMES, ACTION_ROWS, Binding, DISPLAY_MODES, KEY_PA
                        binding_name, input_mods)
 
 
-PAGES = (("keys", "키 설정"), ("display", "화면 설정"))
+PAGES = (("keys", "키 설정"), ("display", "화면 설정"), ("profiling", "성능 기록"))
 MODE_NAMES = {"windowed": "창 모드", "borderless": "전체 화면"}
 CONFIRM_SECONDS = 10.0
 
@@ -153,7 +153,7 @@ class SettingsScreen:
             return self._back()
         if self.page == "hub":
             for index, (name, _) in enumerate(PAGES):
-                top = 450 - index * 115
+                top = 485 - index * 115
                 if _inside(x, y, (295, top - 40, 985, top + 40)):
                     self.page = name
                     self.status = ""
@@ -188,6 +188,16 @@ class SettingsScreen:
                 self.size = self.sizes[(self.sizes.index(self.size) + step) % len(self.sizes)]
             elif _inside(x, y, (844, 91, 1020, 140)):
                 self._apply()
+        elif self.page == "profiling" and _inside(x, y, (286, 427, 997, 503)):
+            previous = self.settings.profile_cpu
+            self.settings.profile_cpu = not previous
+            try:
+                self.settings.save()
+            except OSError as error:
+                self.settings.profile_cpu = previous
+                self.status = str(error)
+            else:
+                self.status = "다음 게임 실행부터 적용됩니다"
         return None
 
     def draw(self, now):
@@ -198,12 +208,12 @@ class SettingsScreen:
         pico.draw_rectangle(220, 72, 1060, 650, 0, 0, 0, 182, filled=True)
         pico.draw_rectangle(220, 72, 1060, 650, *THEME.white, 134)
         pico.draw_rectangle(245, 578, 1035, 580, *THEME.red, 229, filled=True)
-        title = "설정" if self.page == "hub" else "키 설정" if self.page == "keys" else "화면 설정"
+        title = "설정" if self.page == "hub" else "키 설정" if self.page == "keys" else "화면 설정" if self.page == "display" else "성능 기록"
         self._label("heading", title, 266, 608, 31)
         self._label("back", "뒤로", 279, 115, 20)
         if self.page == "hub":
             for index, (_, label) in enumerate(PAGES):
-                center = 450 - index * 115
+                center = 485 - index * 115
                 pico.draw_rectangle(295, center - 40, 985, center + 40, 0, 0, 0, 120, filled=True)
                 pico.draw_rectangle(295, center - 40, 985, center + 40, *THEME.white, 110)
                 self._label(f"category/{index}", label, 337, center, 24)
@@ -227,7 +237,7 @@ class SettingsScreen:
                         759, 115, 17)
             self._label("key_next", ">", 842, 115, 21)
             self._label("reset", "기본값", 953, 115, 19)
-        else:
+        elif self.page == "display":
             for center in (465, 375):
                 pico.draw_rectangle(286, center - 38, 997, center + 38, 0, 0, 0, 135, filled=True)
                 pico.draw_rectangle(286, center - 38, 997, center + 38, *THEME.white, 75)
@@ -242,6 +252,14 @@ class SettingsScreen:
             self._label("display_hint", "전체 화면에서는 모니터 크기를 사용합니다", 316, 293, 15, THEME.muted)
             self._label("apply", "적용", 876, 115, 20)
             pico.draw_rectangle(844, 91, 1020, 93, *THEME.red, 255, filled=True)
+        else:
+            pico.draw_rectangle(286, 427, 997, 503, 0, 0, 0, 135, filled=True)
+            pico.draw_rectangle(286, 427, 997, 503, *THEME.white, 75)
+            self._label("profile_label", "함수별 CPU 시간 기록", 315, 465, 20)
+            self._label("profile_value", "켜짐" if self.settings.profile_cpu else "꺼짐", 878, 465, 19,
+                        THEME.red if self.settings.profile_cpu else THEME.white)
+            self._label("profile_hint", "켜면 다음 실행부터 종료 후 reports 폴더에 분석 보고서를 저장합니다", 316, 365, 16, THEME.muted)
+            self._label("profile_cost", "기록 중에는 게임이 조금 느려질 수 있습니다", 316, 325, 16, THEME.muted)
         if self.status:
             self._label("status", self.status, 434, 115, 15, THEME.red)
         if self.capturing is not None:

@@ -115,6 +115,7 @@ class AppSettings:
     bindings: dict[str, Binding] = field(default_factory=lambda: DEFAULT_BINDINGS.copy())
     window_mode: str = "windowed"
     window_size: tuple[int, int] = (1280, 720)
+    profile_cpu: bool = False
     path: Path = field(default_factory=settings_path)
     extra: dict = field(default_factory=dict)
 
@@ -159,7 +160,8 @@ class AppSettings:
     def save(self):
         payload = {**self.extra, "version": 1,
                    "bindings": {name: binding.as_dict() for name, binding in self.bindings.items()},
-                   "display": {"mode": self.window_mode, "size": list(self.window_size)}}
+                   "display": {"mode": self.window_mode, "size": list(self.window_size)},
+                   "profiling": {"enabled": self.profile_cpu}}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_suffix(self.path.suffix + ".tmp")
         temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -179,7 +181,10 @@ def load_settings(path=None):
         if not isinstance(payload, dict) or payload.get("version") != 1:
             return settings
         settings.extra = {name: value for name, value in payload.items()
-                          if name not in ("version", "bindings", "display")}
+                          if name not in ("version", "bindings", "display", "profiling")}
+        profiling = payload.get("profiling", {})
+        if isinstance(profiling, dict) and type(profiling.get("enabled")) is bool:
+            settings.profile_cpu = profiling["enabled"]
         display = payload.get("display", {})
         if isinstance(display, dict):
             if display.get("mode") in DISPLAY_MODES:

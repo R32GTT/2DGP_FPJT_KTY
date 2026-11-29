@@ -96,6 +96,7 @@ def main(argv=None):
     parser.add_argument("--output", "--reports-dir", dest="reports_dir", type=Path,
                         default=ROOT / "reports", help="타임스탬프 폴더를 만들 상위 경로 (기본 reports)")
     parser.add_argument("--rate", type=int, default=100, help="초당 표본 수 (기본 100)")
+    parser.add_argument("--module", default="prototype", help="프로파일할 게임 진입 모듈")
     parser.add_argument("game_args", nargs=argparse.REMAINDER, help="-- 뒤에 prototype 실행 인수")
     args = parser.parse_args(argv)
     if not 1 <= args.rate <= 1000:
@@ -119,11 +120,12 @@ def main(argv=None):
     python, env = game_python_environment()
     command = [str(spy), "record", "--format", "speedscope", "--rate", str(args.rate),
                "--function", "--full-filenames", "--subprocesses", "--output", str(speedscope),
-               "--", python, "-B", "-u", "-X", "utf8", "-m", "prototype", *game_args]
+               "--", python, "-B", "-u", "-X", "utf8", "-m", args.module, *game_args]
     print(f"프로파일 수집 중: {speedscope}", flush=True)
     reporter_started = process_time()
     try:
-        with subprocess.Popen(command, cwd=ROOT, env=env) as process:
+        with subprocess.Popen(command, cwd=ROOT, env=env,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)) as process:
             returncode = process.wait()
             sampler_cpu = sampler_cpu_seconds(process)
     except OSError as error:
@@ -146,7 +148,8 @@ def main(argv=None):
         html_path.write_text(interactive_html(svg), encoding="utf-8")
         metadata["reporter_cpu_s"] = process_time() - reporter_started
         metadata_path.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
-        markdown.write_text(markdown_report(rows, metadata, started_at, game_args), encoding="utf-8")
+        markdown.write_text(markdown_report(rows, metadata, started_at, game_args,
+                                            module=args.module), encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.exit(1, f"프로파일 분석 실패: {error}\n")
     print(f"보고서: {markdown} ({len(rows)}개 함수)")

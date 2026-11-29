@@ -21,9 +21,21 @@ def main():
     previous_output, previous_error = sys.stdout, sys.stderr
     sys.stdout = sys.stderr = output
     try:
-        from .__main__ import main as run_game
+        from .settings import load_settings
 
-        run_game([])
+        if load_settings().profile_cpu and os.environ.get("REVENANT_PROFILE_CHILD") != "1":
+            from .profiler import main as run_profiler
+
+            os.environ["REVENANT_PROFILE_CHILD"] = "1"
+            try:
+                run_profiler(["--module", "prototype.game_entry"])
+            except SystemExit as error:
+                if error.code:
+                    raise RuntimeError("CPU 프로파일 기록에 실패했습니다. 실행 로그를 확인하세요.") from error
+        else:
+            from .__main__ import main as run_game
+
+            run_game([])
     except Exception:
         message = traceback.format_exc()
         try:

@@ -26,14 +26,14 @@ def _markdown_cell(value):
     return str(value).replace("|", "\\|").replace("<", "&lt;").replace(">", "&gt;").replace("\n", " ")
 
 
-def markdown_report(rows, metadata, started_at: datetime, game_args):
+def markdown_report(rows, metadata, started_at: datetime, game_args, *, module="prototype"):
     """Include every sampled function; the CSV keeps full precision and sample counts."""
     sampler = metadata["sampler_cpu_s"]
     sampler_text = f"{sampler:.3f}초" if sampler is not None else "이 플랫폼에서 측정 불가"
     lines = [
         "# 게임 CPU 프로파일 보고서", "",
         f"- 시작: {started_at.isoformat(timespec='seconds')}",
-        f"- 실행: `python -m prototype {' '.join(game_args)}`",
+        f"- 실행: `python -m {module} {' '.join(game_args)}`",
         f"- 표본 속도: 초당 {metadata['sample_rate_hz']}회",
         f"- 게임의 활성 스레드 표본 시간 합계: {metadata['sampled_active_thread_s']:.3f}초",
         f"- 별도 py-spy 프로세스 CPU: {sampler_text}",
