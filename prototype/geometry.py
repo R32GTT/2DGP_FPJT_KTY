@@ -68,7 +68,7 @@ class Collider:
 @dataclass
 class SpatialIndex:
     objects: dict[str, Collider] = field(default_factory=dict)
-    index: BoundsIndex = field(default_factory=BoundsIndex)
+    index: BoundsIndex = field(default_factory=lambda: BoundsIndex(cell_size=16))
     smoke: list = field(default_factory=list)
 
     def add(self, collider):
@@ -108,14 +108,18 @@ class SpatialIndex:
         return [index not in blocked for index in range(len(targets))]
 
     def raycast(self, start, end, *, padding=0.0, category="sight", ignore_doors=False, ignore_ids=()):
-        if padding:
-            # 넓은 후보 조회 뒤 기존 선분 판정에서 실제 충돌과 순서를 결정한다.
-            shape = box(min(start[0], end[0]) - padding, min(start[1], end[1]) - padding,
-                        max(start[0], end[0]) + padding, max(start[1], end[1]) + padding)
-        else:
-            shape = Point(start) if start == end else LineString((start, end))
+        left, top = min(start[0], end[0]) - padding, min(start[1], end[1]) - padding
+        right, bottom = max(start[0], end[0]) + padding, max(start[1], end[1]) + padding
+        candidates = self.index.query_small_candidates(left, top, right, bottom)
+        if candidates is None:
+            if padding:
+                # 긴 선분은 트리에서 형상 교차를 먼저 걸러 낸다.
+                shape = box(left, top, right, bottom)
+            else:
+                shape = Point(start) if start == end else LineString((start, end))
+            candidates = self.index.query_candidates(shape)
         nearest = None
-        for collider in self.index.query_candidates(shape):
+        for collider in candidates:
             if (collider.id in ignore_ids or not collider.active or category not in collider.blocks
                     or (ignore_doors and collider.kind == "door" and (ignore_doors == "all" or collider.ai_access))):
                 continue

@@ -109,7 +109,7 @@ class WorldChunks:
             colliders.update((row['id'], Rect(*row['rect'])) for row in chunk_colliders)
         for (kind, key), (row, _) in static.items():
             (layers if kind == 'layer' else colliders)[key] = Rect(*row['rect'])
-        return chunks, static, BoundsIndex.prepare(layers), BoundsIndex.prepare(colliders)
+        return chunks, static, BoundsIndex.prepare(layers), BoundsIndex.prepare(colliders, cell_size=16)
 
     def start_prefetch(self):
         if self.worker is None:
