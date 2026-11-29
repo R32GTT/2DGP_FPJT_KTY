@@ -3,6 +3,7 @@
 from collections import OrderedDict, defaultdict
 from heapq import nsmallest
 import math
+from zlib import crc32
 
 from navground import core
 
@@ -21,6 +22,9 @@ class CrowdMotion:
         self.behavior.horizon = 0.8
         self.wall_cells = OrderedDict()
         self.wall_revision = getattr(world, "revision", 0)
+        self.commands = {}
+        self.phases = {}
+        self.tick = 0
 
     def _walls(self, floor, cx, cy, cell_size, reach):
         revision = getattr(self.world, "revision", 0)
@@ -50,6 +54,7 @@ class CrowdMotion:
         return entries
 
     def apply(self, actors, intents, time, brains, controlled=()):
+        self.tick += 1
         cell_size, reach, dt = 4.0, 4.0, 1 / 60
         reach_squared = reach * reach
         grid = defaultdict(list)
@@ -69,6 +74,7 @@ class CrowdMotion:
         for actor in living:
             intent = intents.get(actor.id)
             if intent is None or not any(intent.direction):
+                self.commands.pop(actor.id, None)
                 continue
             x, y = positions[actor.id]
             cx, cy = math.floor(x / cell_size), math.floor(y / cell_size)
@@ -81,15 +87,33 @@ class CrowdMotion:
             # 문 통과와 명시적 양보는 통행 조정기가 정한 경로를 그대로 실행한다.
             if (actor.id in controlled or motion.door_wait or motion.door_stack is not None or motion.yield_point is not None
                     or brains[actor.id].search.task.staging):
+                self.commands.pop(actor.id, None)
                 continue
             if not nearby:
+                self.commands.pop(actor.id, None)
                 continue
+            length = math.hypot(*intent.direction)
+            dx, dy = (value / length for value in intent.direction)
+            reload_scale = actor.weapon.spec.reload_move_multiplier if actor.weapon and actor.weapon.reloading else 1
+            speed = min(actor.speed * intent.move_multiplier * reload_scale,
+                        length / max(intent.step_dt, 1e-8))
+            if len(living) >= 128:
+                # 병사별 계산 틱을 교차시키되 한 틱 이내의 같은 방향 명령만 재사용한다.
+                phase = self.phases.setdefault(actor.id, crc32(actor.id.encode()) & 1)
+                previous = self.commands.get(actor.id)
+                if ((self.tick + phase) & 1 and previous is not None
+                        and 0 < time - previous[0] <= 0.035
+                        and previous[1] == getattr(self.world, "revision", 0)
+                        and abs(speed - previous[2]) <= 0.1 and abs(len(nearby) - previous[3]) <= 2
+                        and dx * previous[4][0] + dy * previous[4][1] >= 0.98):
+                    intent.direction, intent.move_multiplier = previous[5], previous[6]
+                    if previous[7] is not None and any(other is previous[7] for other in nearby):
+                        self.blockers[actor.id] = previous[7]
+                    continue
             # 충돌 자체는 모든 nearby로 검사한다. ORCA 제약만 가까운 개체로 제한한다.
             orca_nearby = (nearby if len(nearby) <= MAX_ORCA_NEIGHBORS else
                            nsmallest(MAX_ORCA_NEIGHBORS, nearby, key=lambda other:
                                      (positions[other.id][0] - x) ** 2 + (positions[other.id][1] - y) ** 2))
-            length = math.hypot(*intent.direction)
-            dx, dy = (value / length for value in intent.direction)
             area = Rect(x - reach, y - reach, reach * 2, reach * 2)
             walls = [entry for entry in self._walls(actor.position.floor, cx, cy, cell_size, reach)
                      if entry[0].overlaps(area)]
@@ -98,11 +122,9 @@ class CrowdMotion:
             # 네 이동 검사와 ORCA 장애물에 같은 주변 충돌체를 사용한다.
             padded_walls = (entry[1] for entry in walls)
             if any(rect.segment_entry((x, y), point) is not None for rect in padded_walls for point in probes):
+                self.commands.pop(actor.id, None)
                 continue
             behavior = self.behavior
-            reload_scale = actor.weapon.spec.reload_move_multiplier if actor.weapon and actor.weapon.reloading else 1
-            speed = min(actor.speed * intent.move_multiplier * reload_scale,
-                        length / max(intent.step_dt, 1e-8))
             origin_x, origin_y = cx * cell_size, cy * cell_size
             behavior.position, behavior.orientation = (x - origin_x, y - origin_y), 0
             behavior.velocity, behavior.radius = velocities[actor.id], actor.radius
@@ -120,8 +142,15 @@ class CrowdMotion:
             state.neighbors, state.static_obstacles = neighbors, obstacles
             state.line_obstacles = [line for _, _, lines in walls for line in lines]
             velocity = behavior.compute_cmd(intent.step_dt, frame=core.Frame.absolute).velocity
+            blocker = None
             if math.hypot(*velocity) < 0.05 and speed > 0.1:
-                self.blockers[actor.id] = min(nearby, key=lambda other: math.dist((x, y), positions[other.id]))
+                blocker = min(nearby, key=lambda other: math.dist((x, y), positions[other.id]))
+                self.blockers[actor.id] = blocker
             intent.direction = tuple(float(value) for value in velocity)
             intent.move_multiplier = math.hypot(*velocity) / (actor.speed * reload_scale)
+            self.commands[actor.id] = (time, self.wall_revision, speed, len(nearby), (dx, dy),
+                                       intent.direction, intent.move_multiplier, blocker)
         self.previous = {actor.id: (positions[actor.id], time) for actor in living}
+        self.commands = {key: command for key, command in self.commands.items() if key in positions}
+        if self.tick % 60 == 0:
+            self.phases = {key: phase for key, phase in self.phases.items() if key in positions}
