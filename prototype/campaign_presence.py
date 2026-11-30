@@ -294,6 +294,13 @@ class CampaignPresence:
             self.received = {key for key in self.received if key[0] in active}
         for operation in self.completed:
             point = tuple(operation.report_xy)
+            members = [actor for unit_id in operation.unit_ids for actor in self.roster.by_unit.get(unit_id, ())
+                       if actor.present and actor.hp > 0 and (operation.id, actor.id) not in self.received]
+            if not members:
+                continue
+            sectors = self._report_sectors(point, operation.report_radius_m, len(members))
+            targets = {actor.id: sectors[index % len(sectors)] for index, actor in enumerate(
+                sorted(members, key=lambda member: member.id))}
             for unit_id in operation.unit_ids:
                 for actor in self.roster.by_unit.get(unit_id, ()):
                     if not actor.present or actor.hp <= 0 or (operation.id, actor.id) in self.received:
@@ -301,8 +308,19 @@ class CampaignPresence:
                     brain = self.ai.brains[actor.id]
                     self.ai.incidents.setdefault(operation.id, Incident(seconds, point))
                     brain.incident = operation.id
-                    brain.memory.reported, brain.memory.reported_at = point, float(operation.created_at)
+                    brain.memory.reported, brain.memory.reported_at = targets[actor.id], float(operation.created_at)
                     brain.memory.report_source = operation.id
                     brain.combat.combat_alert_until = operation.completed_at + COMBAT_ALERT_SECONDS
                     brain.patrol, brain.waypoint = [actor.xy], 0
                     self.received.add((operation.id, actor.id))
+
+    def _report_sectors(self, center, radius, count):
+        if radius < 3 or count < 2:
+            return (center,)
+        distance = min(12.0, radius * .65)
+        points = [(center[0] + distance * math.cos(math.tau * index / max(count, 4)),
+                   center[1] + distance * math.sin(math.tau * index / max(count, 4)))
+                  for index in range(max(count, 4))]
+        valid = self.world.navigation.walkable_many(points, allow_doors=True)
+        sectors = tuple(point for point, walkable in zip(points, valid) if walkable)
+        return sectors or (center,)
