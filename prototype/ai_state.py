@@ -110,6 +110,8 @@ class CombatState:
     peek_departed: bool = False
     suppression: float = 0.0
     pressure_at: float = 0.0
+    pressure_shots: int = 0
+    pressure_shot_at: float = -1000.0
     incoming: tuple | None = None
     incoming_at: float = -1000.0
     return_fire_point: tuple | None = None
@@ -250,6 +252,7 @@ class Brain:
         self.combat.return_fire_point = None
         self.combat.return_fire_bearing, self.combat.return_fire_anchor_at = 0.0, -1000.0
         self.combat.return_fire_until = self.combat.return_fire_reanchor_at = self.combat.return_fire_check_at = 0.0
+        self.combat.pressure_shots, self.combat.pressure_shot_at = 0, -1000.0
 
 
 @dataclass

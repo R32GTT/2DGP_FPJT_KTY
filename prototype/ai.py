@@ -66,22 +66,29 @@ class EnemyAI:
             if event.kind == "pressure" and event.source in self.brains:
                 brain = self.brains[event.source]
                 memory, combat = brain.memory, brain.combat
-                # 피격 자체가 교전 경계를 올리므로, 그 이전의 확인된 접촉만 발사 자격으로 쓴다.
-                known_at = max(
-                    memory.seen_at if brain.contact_at is not None else -math.inf,
-                    memory.reported_at if memory.reported is not None and memory.report_source else -math.inf)
-                engaged_before = (memory.visible or event.time - known_at <= config.RETURN_FIRE_CONTACT_AGE_S
-                                  or (combat.return_fire_point is not None
-                                      and event.time <= combat.return_fire_until + .3))
+                confirmed_before = (memory.visible
+                                    or brain.contact_at is not None and event.time < combat.combat_alert_until
+                                    or memory.reported is not None and memory.report_source
+                                    and event.time - memory.reported_at <= config.RETURN_FIRE_CONTACT_AGE_S
+                                    or combat.return_fire_point is not None
+                                    and event.time <= combat.return_fire_until + .3)
                 strength = event.data["strength"] * min(1.5, event.data["caliber"] / 18)
                 combat.suppression = min(1.0, combat.suppression + strength)
                 combat.pressure_at = event.time
+                gap = event.time - combat.pressure_shot_at
+                if gap > .05:
+                    combat.pressure_shots = (combat.pressure_shots + 1
+                                             if gap <= config.RETURN_FIRE_PRESSURE_GAP_S else 1)
+                    combat.pressure_shot_at = event.time
+                sustained_attack = (combat.pressure_shots >= config.RETURN_FIRE_PRESSURE_SHOTS
+                                    and combat.suppression >= config.RETURN_FIRE_PRESSURE_THRESHOLD)
+                engaged = confirmed_before or sustained_attack
                 bearing = round(event.data["incoming"] / (math.pi / 8)) * (math.pi / 8)
                 distance = 6 if event.data["close"] else 11
                 origin = event.position
                 combat.incoming = (origin[0] + math.cos(bearing) * distance, origin[1] + math.sin(bearing) * distance)
                 combat.incoming_at = event.time
-                if engaged_before:
+                if engaged:
                     direction_changed = (abs(math.remainder(bearing - combat.return_fire_bearing, math.tau))
                                          >= config.RETURN_FIRE_DIRECTION_CHANGE_RAD)
                     fresh_stream = event.time > combat.return_fire_until + .3
@@ -95,8 +102,9 @@ class EnemyAI:
                         combat.return_fire_reanchor_at = event.time + config.RETURN_FIRE_REANCHOR_S
                         combat.return_fire_check_at = event.time
                     combat.return_fire_until = event.time + config.RETURN_FIRE_WINDOW_S
+                    combat.combat_alert_until = event.time + config.COMBAT_ALERT_SECONDS
                 brain.sense_at = min(brain.sense_at, event.time)
-                if event.data["hit"] or event.data["close"]:
+                if not engaged and (event.data["hit"] or event.data["close"]):
                     combat.combat_alert_until = event.time + config.COMBAT_ALERT_SECONDS
         if not noises:
             return
@@ -635,7 +643,8 @@ class EnemyAI:
             claim = self.throw_claims.get(group)
             if claim is not None and claim[0] != actor.id:
                 continue
-            threat = memory.last_seen if memory.last_seen is not None and time - memory.seen_at < 3 else None
+            seen_threat = memory.last_seen if memory.last_seen is not None and time - memory.seen_at < 3 else None
+            threat = seen_threat or (combat.return_fire_point if time < combat.return_fire_until else None)
             if threat is None:
                 continue
             distance = math.dist(actor.xy, threat)
@@ -649,7 +658,8 @@ class EnemyAI:
                 if any(cloud.floor == actor.position.floor and math.dist(cloud.position, target) < cloud.radius + 2
                        for cloud in self.world.geometry.smoke):
                     kind = None
-            elif (actor.inventory.get("throwable:frag", 0) and time - memory.seen_at < 1.5
+            elif (actor.inventory.get("throwable:frag", 0) and seen_threat is not None
+                  and time - memory.seen_at < 1.5
                   and pressure < .75 and combat.action in {"cover", "pin"}
                   and brain.contact_at is not None and time - brain.contact_at >= 2
                   and 5 <= distance <= self.throwable_specs["frag"].throw_range):

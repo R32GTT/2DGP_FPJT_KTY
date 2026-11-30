@@ -221,12 +221,62 @@ class PrototypeAITests(unittest.TestCase):
                  if event.kind == "weapon_fired" and event.source == guard.id]
         throws = [event for event in simulation.events.history if event.kind == "enemy_throw"
                   and event.source == guard.id]
+        player_shots = [event for event in simulation.events.history
+                        if event.kind == "weapon_fired" and event.source == simulation.player.id]
         cover = simulation.ai.brains[guard.id].combat.action_goal
         self.assertTrue(shots)
-        self.assertGreaterEqual(shots[0].time, simulation.ai.brains[guard.id].contact_at)
+        self.assertGreaterEqual(shots[0].time, player_shots[2].time)
         self.assertLess(shots[0].time, 3)
         self.assertGreater(math.dist(shots[0].position, cover), 0.3)
         self.assertTrue(any(event.data["throwable"] == "smoke" for event in throws))
+
+    def test_sustained_night_fire_gets_approximate_return_fire_without_visual_contact_or_cover(self):
+        simulation, (guard,) = field_approach(1, y=-74, distance=15)
+        simulation.player.hp = 10000
+        guard.inventory["throwable:smoke"] = guard.inventory["throwable:frag"] = 1
+        self.assertIsNone(simulation.ai.cover_finder.choose(guard, simulation.player.xy))
+        with patch.object(simulation.combat, "_damage", return_value=False):
+            for _ in range(120):
+                simulation.step(aim=guard.xy, firing=True, trigger_pressed=True)
+
+        shots = [event for event in simulation.events.history if event.kind == "weapon_fired"]
+        player_shots = [event for event in shots if event.source == simulation.player.id]
+        guard_shots = [event for event in shots if event.source == guard.id]
+        brain = simulation.ai.brains[guard.id]
+        self.assertIsNone(brain.contact_at)
+        self.assertGreaterEqual(len(guard_shots), 3)
+        self.assertGreaterEqual(guard_shots[0].time, player_shots[2].time)
+        self.assertNotEqual(brain.combat.return_fire_point, simulation.player.xy)
+        throws = [event.data["throwable"] for event in simulation.events.history
+                  if event.kind == "enemy_throw" and event.source == guard.id]
+        self.assertIn("smoke", throws)
+        self.assertNotIn("frag", throws)
+
+    def test_prior_contact_still_authorizes_return_fire_after_twelve_seconds(self):
+        simulation, (guard,) = field_approach(1, y=-74, distance=15)
+        simulation.player.hp = 10000
+        establish_contact(simulation.ai, [guard], simulation.player)
+        brain = simulation.ai.brains[guard.id]
+        brain.memory.visible = False
+        brain.combat.combat_alert_until = 100
+        simulation.ai.vision_reach = lambda *_: .1
+        simulation.events.emit("pressure", 20, guard, strength=.7, caliber=25,
+                               incoming=0, hit=False, close=False)
+        simulation.ai.receive([guard], simulation.events.drain())
+
+        self.assertTrue(simulation.ai.update([guard], simulation.player, 20)[guard.id].suppress_fire)
+        self.assertGreater(brain.combat.combat_alert_until, 20)
+
+    def test_one_unconfirmed_shot_with_multiple_pressure_events_does_not_trigger_fire(self):
+        simulation, (guard,) = field_approach(1, y=-74, distance=15)
+        simulation.ai.vision_reach = lambda *_: .1
+        for _ in range(4):
+            simulation.events.emit("pressure", 1, guard, strength=.25, caliber=25,
+                                   incoming=0, hit=False, close=False)
+        simulation.ai.receive([guard], simulation.events.drain())
+
+        self.assertIsNone(simulation.ai.brains[guard.id].combat.return_fire_point)
+        self.assertFalse(simulation.ai.update([guard], simulation.player, 1)[guard.id].suppress_fire)
 
     def test_sight_and_hitscan_only_consider_actors_on_the_same_floor(self):
         world = SimpleNamespace(geometry=SpatialIndex())
