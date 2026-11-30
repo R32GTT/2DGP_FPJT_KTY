@@ -45,6 +45,8 @@ class MotionState:
     progress_point: tuple | None = None
     progress_at: float = 0.0
     pending_goal: tuple | None = None
+    stalled_goal: tuple | None = None
+    stall_count: int = 0
     blocked_by: str = ""
     door_wait: str = ""
     door_stack: tuple[float, float] | None = None
@@ -79,6 +81,7 @@ class MotionState:
         self.path.clear()
         self.goal = self.pending_goal = self.progress_point = None
         self.route_failed = False
+        self.stalled_goal, self.stall_count = None, 0
 
     def invalidate(self):
         self.path.clear()

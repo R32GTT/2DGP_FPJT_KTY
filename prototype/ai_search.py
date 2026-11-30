@@ -429,16 +429,19 @@ class Visit(Sequence):
     def observe(self):
         actor, brain = self.actor, self.brain
         task, world = brain.search.task, self.controller.world
-        self.goal, task.staging = None, False
+        task.staging = False
+        moving_scan = task.sweep is not None and math.dist(actor.xy, task.target) > .5
+        self.goal = task.target if moving_scan else None
         self.started = self.time if self.started is None else self.started
-        brain.motion.speed = 0
+        if not moving_scan:
+            brain.motion.speed = 0
         if self.time < actor.blinded_until:
             self.started, self.since = self.time, None
             return Status.RUNNING
         if task.sweep is not None:
             self.controller.look_at_indoor_samples(actor, brain, self.time, task.sweep,
-                                                  task.sweep.area.room_of(task.target), stationary=True)
-            return Status.RUNNING if brain.look.point is not None or task.scan.exposure else Status.SUCCESS
+                                                  task.sweep.area.room_of(task.target), stationary=not moving_scan)
+            return Status.RUNNING if moving_scan or brain.look.point is not None or task.scan.exposure else Status.SUCCESS
         cue, report = brain.search.priority_cue, brain.search.reported_check
         if cue is not None and report is not None and report.kind == cue.kind and report.point == task.target and report.at >= cue.at:
             return Status.SUCCESS

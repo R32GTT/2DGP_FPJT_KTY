@@ -38,7 +38,7 @@ class EnemyAI:
                        for index, (actor, patrol) in enumerate(zip(actors, patrols))}
         self.decisions = {}
         self.door_traffic = DoorTraffic()
-        self.motion = MotionController(world)
+        self.motion = MotionController(world, emit)
         self.crowd = CrowdMotion(world)
         self.search = SearchController(world, self.brains, self.incidents)
         self.combat = CombatController(world, self.brains, self.cover_finder)
@@ -116,7 +116,8 @@ class EnemyAI:
                 actor.facing = brain.post_facing
             return "idle", None
         if (math.dist(actor.xy, goal) < 0.25
-                or brain.motion.arrived(goal, self.world.revision)):
+                or brain.motion.arrived(goal, self.world.revision)
+                or brain.motion.failed(goal, self.world.revision)):
             brain.waypoint = (brain.waypoint + 1) % len(brain.patrol)
             return "patrol", None
         state = "return" if actor.state in {"combat", "combat_guard", "search", "alert", "return", "retreat"} else "patrol"
@@ -465,7 +466,7 @@ class EnemyAI:
         intent.reload = bool(weapon and not weapon.chambered and not weapon.reloading
                              and not moving_to_cover and (weapon.reserve > 0 or weapon.stage >= 2
                                                           or actor.inventory.get(f"ammo:{weapon.spec.ammo_type}", 0) > 0))
-        if brain.search.task.scanning and actor.state in {"search", "alert"}:
+        if brain.search.task.scanning and plan.goal is None and actor.state in {"search", "alert"}:
             return self.motion.move(actor, brain, intent, MoveRequest(None), time, budget)
         if actor.state == "retreat" and not brain.visible:
             watch = plan.threat

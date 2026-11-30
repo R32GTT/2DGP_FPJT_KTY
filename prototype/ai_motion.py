@@ -38,8 +38,9 @@ def turn_indoor_gaze(actor, brain, previous, rate):
 
 
 class MotionController:
-    def __init__(self, world):
+    def __init__(self, world, emit=None):
         self.world = world
+        self.emit = emit
 
     def move(self, actor, brain, intent, request, time, budget):
         motion = brain.motion
@@ -51,6 +52,8 @@ class MotionController:
         nav = self.world.navigation
         tolerance = 0.045 if request.precise else 0.9 if actor.state == "combat" else 0.15
         changed = motion.goal is None or math.dist(motion.goal, goal) > tolerance
+        if motion.stalled_goal is not None and math.dist(motion.stalled_goal, goal) > tolerance:
+            motion.stalled_goal, motion.stall_count = None, 0
         invalid = motion.path_revision != self.world.revision
         relocated = motion.route_origin is not None and math.dist(actor.xy, motion.route_origin) > 2
         if relocated:
@@ -67,6 +70,16 @@ class MotionController:
             if math.dist(actor.xy, motion.progress_point) >= 0.18:
                 motion.progress_at, motion.progress_point = time, actor.xy
             elif time - motion.progress_at >= 0.9:
+                motion.stall_count = motion.stall_count + 1 if motion.stalled_goal == goal else 1
+                motion.stalled_goal = goal
+                limit = 6 if motion.door_wait or motion.blocked_by else 3
+                if motion.stall_count >= limit:
+                    motion.path.clear()
+                    motion.goal, motion.path_revision = goal, self.world.revision
+                    motion.route_failed, motion.plan_at = True, time + 2.0
+                    if self.emit:
+                        self.emit("ai_stalled", time, actor, goal=goal)
+                    return budget
                 motion.path.clear()
                 motion.path_revision = -1
                 invalid = True
