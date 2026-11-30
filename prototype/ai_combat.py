@@ -56,7 +56,7 @@ class CombatController:
             combat.cover_threat != threat or combat.cover_revision != self.world.revision
         ) and self.world.geometry.raycast(threat, home, category="bullet") is None
 
-    def choose(self, actor, brain, actors, threat, time):
+    def choose(self, actor, brain, actors, threat, time, *, visibility=1.0):
         combat = brain.combat
         weapon = actor.weapon
         empty = weapon is None or (not weapon.chambered and weapon.stage < 2
@@ -120,7 +120,26 @@ class CombatController:
                 return
             combat.formation = None
         if distance > config.ADVANCE_DISTANCE:
-            combat.action, combat.action_goal = "advance", threat
+            # 사격선이 열린 상태에서 적을 향해 무작정 돌진하지 않는다.
+            # 엄폐가 있으면 먼저 차지하고, 없으면 거리와 사격 지원에 따라 기동한다.
+            line_open = self.world.geometry.raycast(actor.xy, threat, category="bullet") is None
+            if line_open:
+                occupied = [self.brains[other.id].combat.action_goal for other in actors
+                            if other.id != actor.id and other.hp > 0 and other.team == actor.team
+                            and self.brains[other.id].combat.action in {"cover", "retreat"}
+                            and self.brains[other.id].combat.action_goal is not None]
+                cover = self.cover_finder.choose(actor, threat, occupied)
+                if cover is not None and math.dist(actor.xy, cover) > .5:
+                    combat.action, combat.action_goal = "cover", cover
+                    combat.cover_threat, combat.cover_revision = threat, self.world.revision
+                    return
+                if visibility < .40 or not self.has_support(actor, brain, actors, threat, time):
+                    combat.action_until = time + .25
+                    return
+            if not line_open or self.has_support(actor, brain, actors, threat, time):
+                combat.action, combat.action_goal = "advance", threat
+            else:
+                combat.action_until = time + .25
             return
         if distance <= 3:
             return

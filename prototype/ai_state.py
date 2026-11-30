@@ -260,6 +260,7 @@ class Situation:
     """한 번의 판단에 사용하는 관측·위험 스냅샷. 개인의 지속 상태는 Brain에 둔다."""
 
     def __init__(self, actor, brain, player, time):
+        self.player = player
         memory, search, combat = brain.memory, brain.search, brain.combat
         self.light = (memory.light_origin is not None and time - memory.light_at < SOUND_MEMORY_SECONDS
                       and (search.priority_cue is None or search.priority_cue.kind != "light"

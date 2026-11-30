@@ -253,7 +253,8 @@ class EnemyAI:
             if brain.combat.peek_home is None:
                 brain.combat.action_until = time
         if not self.combat.peek(actor, brain, memory.last_seen, time):
-            self.combat.choose(actor, brain, actors, memory.last_seen, time)
+            visibility = self.light_at(actor, situation.player.position) if self.light_at else 1.0
+            self.combat.choose(actor, brain, actors, memory.last_seen, time, visibility=visibility)
         goal = brain.combat.action_goal
         if brain.combat.action in {"cover", "retreat", "pin", "reload", "peek_return"}:
             actor.state = "retreat"

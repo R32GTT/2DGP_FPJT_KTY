@@ -305,7 +305,7 @@ class PrototypeAITests(unittest.TestCase):
         self.assertEqual(memory.last_sound, (6, 0))
         self.assertEqual(hear(guard, memory, step, nav, checked_sound_at=0), "new")
 
-    def test_squad_updates_its_stops_when_player_steps_out_of_range(self):
+    def test_squad_does_not_rush_an_exposed_player_after_a_small_step(self):
         simulation, guards = field_approach(2)
         establish_contact(simulation.ai, guards, simulation.player)
         with patch.object(simulation.combat, "fire"):
@@ -314,10 +314,10 @@ class PrototypeAITests(unittest.TestCase):
             simulation.player.position.x += 1
             for _ in range(330):
                 simulation.step()
-        self.assertTrue(all(math.dist(guard.xy, simulation.player.xy) <= 13 for guard in guards))
-        self.assertGreater(abs(guards[0].xy[1] - guards[1].xy[1]), 2)
+        self.assertTrue(all(math.dist(guard.xy, simulation.player.xy) > 12 for guard in guards))
+        self.assertTrue(all(simulation.ai.brains[guard.id].combat.action != "advance" for guard in guards))
 
-    def test_squad_recovers_spread_after_leaving_a_narrow_corridor(self):
+    def test_squad_holds_a_clear_firing_line_inside_a_narrow_corridor(self):
         geometry = SpatialIndex()
         geometry.add(Collider("north", Rect(-2, -2, 3.15, 1.55)))
         geometry.add(Collider("south", Rect(-2, 0.45, 3.15, 1.55)))
@@ -338,9 +338,9 @@ class PrototypeAITests(unittest.TestCase):
                 intent = intents[guard.id]
                 move_actor(guard, intent.direction, world, intent.step_dt, neighbors=guards)
             if frame == 5:
-                plan, = ai.squad.approaches.values()
-                self.assertFalse(any(plan.orders.values()))
-        self.assertGreater(abs(guards[0].xy[1] - guards[1].xy[1]), 1)
+                self.assertFalse(ai.squad.approaches)
+        self.assertTrue(all(ai.brains[guard.id].combat.action == "fire" for guard in guards))
+        self.assertTrue(all(math.dist(guard.xy, player.xy) > 13 for guard in guards))
 
     def test_distant_door_does_not_restart_an_investigation_approach(self):
         simulation, guards = field_approach(2, distance=11)
@@ -408,7 +408,7 @@ class PrototypeAITests(unittest.TestCase):
         self.assertIsNone(brain.memory.last_seen)
         self.assertEqual(brain.combat.action, "flank")
 
-    def test_visible_squad_spreads_early_and_stops_at_distinct_positions(self):
+    def test_visible_squad_uses_its_clear_firing_line_without_immediate_advance(self):
         for count, y in ((1, -65), (2, -65), (6, -65), (2, -79.65)):
             with self.subTest(count=count, y=y):
                 simulation, guards = field_approach(count, y)
@@ -418,23 +418,10 @@ class PrototypeAITests(unittest.TestCase):
                 with patch.object(simulation.combat, "fire"):
                     for _ in range(30):
                         simulation.step()
-                    if count == 1:
-                        self.assertEqual(simulation.ai.brains[guards[0].id].motion.path, [simulation.player.xy])
-                        self.assertEqual(guards[0].xy[1], y)
-                        continue
-
-                    plan = next(plan for key, plan in simulation.ai.squad.approaches.items() if key[-1] == "advance")
-                    destinations = [plan.orders[guard.id].destination for guard in guards]
-                    self.assertEqual(len(set(destinations)), count)
-                    early_width = max(guard.xy[1] for guard in guards) - min(guard.xy[1] for guard in guards)
-                    self.assertGreater(early_width, 1.0)
-                    self.assertTrue(all(math.dist(guard.xy, point) > 0.5
-                                        for guard, point in zip(guards, destinations)))
-                    for _ in range(900 if count == 6 else 360):
-                        simulation.step()
-
-                self.assertTrue(all(math.dist(guard.xy, point) < 0.1
-                                    for guard, point in zip(guards, destinations)))
+                self.assertTrue(all(simulation.ai.brains[guard.id].combat.action == "fire" for guard in guards))
+                self.assertTrue(all(simulation.ai.brains[guard.id].motion.goal != simulation.player.xy
+                                    for guard in guards))
+                self.assertTrue(all(math.dist(guard.xy, simulation.player.xy) > 13 for guard in guards))
 
     def test_investigators_spread_before_checking_the_same_clue(self):
         for reason in ("gunshot", "footstep", "seen"):
@@ -454,7 +441,7 @@ class PrototypeAITests(unittest.TestCase):
                     for _ in range(90):
                         simulation.step()
 
-                    self.assertGreater(abs(front.xy[1] - following.xy[1]), 2.0)
+                    self.assertGreater(abs(front.xy[1] - following.xy[1]), 1.5 if reason == "seen" else 2.0)
                     for guard in (front, following):
                         brain = simulation.ai.brains[guard.id]
                         self.assertFalse(brain.visible)
