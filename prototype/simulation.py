@@ -136,6 +136,7 @@ class PlaySimulation:
                           light_at=self._light_at)
         self.ai.vision_reach = self._vision_reach
         self.ai.light_source = self._light_source
+        self.ai.tactics.light_at = self._tactical_light
         self.ai.report_prediction = self._report_prediction
         weapon_roles = {role: spec for spec in self.specs.values() for role in spec.issue_roles}
         self.presence = (CampaignPresence(self.world, self.campaign, self.roster, self.ai, weapon_roles)
@@ -585,6 +586,12 @@ class PlaySimulation:
         # 근접한 위협은 어둠에서도 조금씩 식별할 수 있다.
         close = 0.46 if math.dist(observer.xy, (position.x, position.y)) <= 2 else 0.0
         return min(1.2, max(0.10, close, visible))
+
+    def _tactical_light(self, observer, point):
+        sky = self.sky
+        visible, infrared = incident_light(self.world, point, sky,
+                                            self.light_sources(sky, observer.position.floor, infrared=True))
+        return min(1.2, 1.9 * visible + infrared if actor_optics(observer, sky)[1] else visible)
 
     def _vision_reach(self, observer, position):
         base = self.ai.sight_reach(observer) if self.ai.sight_reach else SIGHT_RANGE

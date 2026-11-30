@@ -30,6 +30,7 @@ class TacticalCoordinator:
         self.world = world
         self.predictions = {}
         self.checked = {}
+        self.light_at = None
 
     def _expected_point(self, position, heading, age):
         distance = min(12.0, max(2.0, age * 2.5))
@@ -129,9 +130,13 @@ class TacticalCoordinator:
             health = sum(min(actor.hp / 100, 1.0) for actor in living) / len(living)
             readiness = .32 * strength + .30 * supply + .20 * health + .18 * (1 - pressure)
             temperament = sum(brains[actor.id].aggression for actor in living) / len(living)
+            light = self.light_at(latest, memory.last_seen) if self.light_at else 1.0
+            home = self.world.navigation.nodes.get(latest.home_node)
+            defending = home is not None and math.dist(latest.xy, home) < 15
             withdrawing = readiness < .43 or not armed
             pursuing = (not withdrawing and memory.seen_heading is not None and age < 8
-                        and readiness + .3 * temperament > .73)
+                        and readiness + .3 * temperament + .12 * (light - .5)
+                        - (.08 if defending else 0) > .73)
             previous = self.checked.get(key)
             checked = previous[1] if previous and previous[0] == memory.seen_at else set()
             checked.update(brains[actor.id].tactical_goal for actor in living
