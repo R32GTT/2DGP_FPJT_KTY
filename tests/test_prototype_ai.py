@@ -278,6 +278,26 @@ class PrototypeAITests(unittest.TestCase):
         self.assertIsNone(simulation.ai.brains[guard.id].combat.return_fire_point)
         self.assertFalse(simulation.ai.update([guard], simulation.player, 1)[guard.id].suppress_fire)
 
+    def test_sustained_night_engagement_reports_once_without_stopping_squad_fire(self):
+        simulation, guards = field_approach(2, y=-74, distance=15)
+        simulation.player.hp = 10000
+        with patch.object(simulation.combat, "_damage", return_value=False):
+            for _ in range(300):
+                simulation.step(aim=guards[0].xy, firing=True, trigger_pressed=True)
+            self.assertFalse(simulation.alarms)
+            for _ in range(180):
+                simulation.step(aim=guards[0].xy, firing=True, trigger_pressed=True)
+
+        reports = [event for event in simulation.events.history if event.kind == "radio_completed"]
+        alarms = [event for event in simulation.events.history if event.kind == "alarm_started"]
+        shots = [event for event in simulation.events.history
+                 if event.kind == "weapon_fired" and event.source in {guard.id for guard in guards}]
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(len(alarms), 1)
+        self.assertEqual(reports[0].data["radius"], 12.0)
+        self.assertIn(simulation._radio_region(guards[0]), simulation.alarms)
+        self.assertTrue(any(event.time > reports[0].time for event in shots))
+
     def test_sight_and_hitscan_only_consider_actors_on_the_same_floor(self):
         world = SimpleNamespace(geometry=SpatialIndex())
         player = Actor("player", Position(0, 0, 0), team="player", active_weapon="ar_a")

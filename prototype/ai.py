@@ -32,6 +32,7 @@ class EnemyAI:
         self.can_radio = can_radio
         self.report_contact, self.emit = report_contact, emit
         self.report_prediction = None
+        self.report_engagement = None
         self.throwable_specs = {}
         self.throw_clear = None
         self.throw_claims = {}
@@ -92,6 +93,8 @@ class EnemyAI:
                     direction_changed = (abs(math.remainder(bearing - combat.return_fire_bearing, math.tau))
                                          >= config.RETURN_FIRE_DIRECTION_CHANGE_RAD)
                     fresh_stream = event.time > combat.return_fire_until + .3
+                    if combat.return_fire_point is None or fresh_stream:
+                        combat.return_fire_started_at = event.time
                     if (combat.return_fire_point is None or
                             event.time >= combat.return_fire_reanchor_at
                             and (direction_changed or fresh_stream
@@ -368,6 +371,53 @@ class EnemyAI:
                 radio.sent_point, radio.sent_at = point, time
             if self.emit and (not success or not self.report_contact):
                 self.emit("radio_completed" if success else "radio_failed", time, actor, report=point)
+        self._report_engagements(actors, time)
+
+    def _report_engagements(self, actors, time):
+        if self.report_engagement is None:
+            return
+        groups = {}
+        for actor in actors:
+            if actor.hp <= 0 or not actor.present or actor.transport_boarding:
+                continue
+            brain = self.brains[actor.id]
+            combat, memory = brain.combat, brain.memory
+            pressured = (combat.return_fire_point is not None and time < combat.return_fire_until
+                         and combat.pressure_shots >= config.RETURN_FIRE_PRESSURE_SHOTS)
+            shooting = (brain.contact_at is not None and memory.last_seen is not None
+                        and time - combat.fired_at < 1.5 and time - memory.seen_at < config.RADIO_CONTACT_MAX_AGE)
+            if not (pressured or shooting):
+                continue
+            started_at = min(combat.return_fire_started_at if pressured else math.inf,
+                             brain.contact_at if shooting else math.inf)
+            if time - started_at < config.COMBAT_REPORT_GRACE_SECONDS + config.COMBAT_REPORT_TRANSMIT_SECONDS:
+                continue
+            key = actor.position.floor, actor.source_unit or brain.incident or actor.id
+            groups.setdefault(key, []).append(actor)
+        for members in groups.values():
+            if time - max(max(self.brains[member.id].radio.combat_reported_at,
+                              self.brains[member.id].radio.sent_at) for member in members) < config.COMBAT_REPORT_REFRESH_SECONDS:
+                continue
+            if time < max(self.brains[member.id].radio.combat_retry_at for member in members):
+                continue
+            actor = min(members, key=lambda member: (self.brains[member.id].combat.suppression, member.id))
+            brain = self.brains[actor.id]
+            memory, combat = brain.memory, brain.combat
+            seen = memory.last_seen is not None and time - memory.seen_at < 3
+            point = self.squad.report_point(brain) if seen else combat.return_fire_point
+            if point is None:
+                continue
+            radius = 0.0 if seen else config.COMBAT_REPORT_RADIUS_M
+            sent = self.report_engagement(actor, point, radius, time)
+            for member in members:
+                self.brains[member.id].radio.combat_retry_at = time + config.COMBAT_REPORT_RETRY_SECONDS
+            if not sent:
+                continue
+            for member in members:
+                self.brains[member.id].radio.combat_reported_at = time
+            if seen:
+                brain.radio.started_at = None
+                brain.radio.sent_point, brain.radio.sent_at = point, time
 
     def _act_peek(self, actor, brain, actors, intent, situation, time):
         memory = brain.memory

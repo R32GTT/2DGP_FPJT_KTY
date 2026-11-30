@@ -138,6 +138,7 @@ class PlaySimulation:
         self.ai.light_source = self._light_source
         self.ai.tactics.light_at = self._tactical_light
         self.ai.report_prediction = self._report_prediction
+        self.ai.report_engagement = self._report_engagement
         weapon_roles = {role: spec for spec in self.specs.values() for role in spec.issue_roles}
         self.presence = (CampaignPresence(self.world, self.campaign, self.roster, self.ai, weapon_roles)
                          if self.world.data.get("generation") else None)
@@ -340,21 +341,23 @@ class PlaySimulation:
         speaker = min(speakers, key=lambda facility: (math.dist(actor.xy, sites[facility.id]), facility.id))
         return tuple(sites[speaker.id])
 
-    def _report_contact(self, actor, point, seconds):
+    def _report_contact(self, actor, point, seconds, *, estimated_radius=0.0):
         region = self._radio_region(actor)
-        result = (self.campaign.report_contact(actor, region, point, seconds)
-                  if self.presence else None)
         if not self.campaign.can_radio_locally(region):
             self.message = "무전 전달 실패 · 통신 연결 없음"
             return False
+        result = (self.campaign.report_contact(actor, region, point, seconds,
+                                               predicted=estimated_radius > 0, radius_m=estimated_radius)
+                  if self.presence else None)
         if result is not None and self.presence:
             self.presence.alert_headquarters(region, point, seconds, actor.id)
-        self.events.emit("radio_completed", seconds, actor, report=point)
+        self.events.emit("radio_completed", seconds, actor, report=point, radius=estimated_radius)
         previous = self.alarms.get(region)
         if previous is None or previous.until <= seconds:
             position = self._alarm_position(region, actor)
             self.events.emit("alarm_started", seconds, actor, region=region, speaker=position)
-            self.message = "적이 목격 보고를 접수했습니다 · 지역 경보"
+            self.message = ("적이 교전 보고를 접수했습니다 · 지역 경보" if estimated_radius
+                            else "적이 목격 보고를 접수했습니다 · 지역 경보")
         else:
             position = previous.position
         self.alarms[region] = RegionAlarm(position, seconds + ALARM_SECONDS)
@@ -362,6 +365,9 @@ class PlaySimulation:
             self.message = "목격 보고 전달 · 다른 지역에서 지원 병력 출발 준비"
             self.events.emit("support_ordered", seconds, actor, operation_id=result[1], report=point)
         return True
+
+    def _report_engagement(self, actor, point, radius, seconds):
+        return self._report_contact(actor, point, seconds, estimated_radius=radius)
 
     def _report_prediction(self, actor, point, radius, seconds):
         if self.presence is None:
