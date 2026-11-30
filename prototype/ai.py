@@ -254,7 +254,9 @@ class EnemyAI:
             brain.combat.blocked_fire_at = None
             brain.combat.fire_at, brain.combat.burst = time + 0.28, 0
             if brain.combat.peek_home is None:
-                brain.combat.action_until = time
+                # 대량 동시 발각 때 모든 병사가 같은 프레임에 엄폐 후보를 찾지 않게 한다.
+                brain.combat.action = "fire"
+                brain.combat.action_until = time + (int(brain.aggression * 1000) % 8) * .025
         if not self.combat.peek(actor, brain, memory.last_seen, time):
             visibility = self.light_at(actor, situation.player.position) if self.light_at else 1.0
             self.combat.choose(actor, brain, actors, memory.last_seen, time, visibility=visibility)

@@ -309,7 +309,8 @@ class SquadCoordinator:
     def move_approaches(self, groups, time, budget, motion, search):
         active = {key: plan for key, plan in self.approaches.items() if time < plan.valid_until}
         pending_jobs = {}
-        planning_slice = 0.002 if len(groups) >= 32 else 0.004 if len(groups) >= 12 else 0.006
+        actor_load = sum(map(len, groups.values()))
+        planning_slice = 0.002 if actor_load >= 32 else 0.004 if actor_load >= 12 else 0.006
         deadline = perf_counter() + planning_slice
         nav, revision = self.world.navigation, self.world.revision
         for key, requests in groups.items():
