@@ -13,7 +13,7 @@ class CoverFinder:
         x, y = actor.xy
         offset = 0.4
         bounds = Rect(x - 8, y - 8, 16, 16).expanded(offset)
-        nearby = []
+        nearby = list(self.world.tactical_cover.query(bounds)) if hasattr(self.world, "tactical_cover") else []
         for collider in self.world.geometry.index.query(bounds):
             if collider.kind == "door" or "bullet" not in collider.blocks:
                 continue

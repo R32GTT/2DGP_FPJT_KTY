@@ -69,6 +69,11 @@ class World:
             from .generated_campaign import bind_sites
             self.data = bind_sites(self.data)
         self.bounds = Rect(*self.data["bounds"])
+        self.tactical_sites = self.data.get("tactical_sites", {})
+        self.tactical_cover = BoundsIndex(cell_size=16)
+        for site_id, tactical in self.tactical_sites.items():
+            for index, point in enumerate(tactical["cover"]):
+                self.tactical_cover.add((site_id, index), Rect(point[0] - .01, point[1] - .01, .02, .02), tuple(point))
         self.layers = []
         self.layer_index, self.collider_index = BoundsIndex(), BoundsIndex()
         self.geometry = SpatialIndex()

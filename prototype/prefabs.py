@@ -3,10 +3,12 @@
 from dataclasses import dataclass
 import json
 import math
+import warnings
 
 from .actors import Actor
 from .geometry import Rect
 from .search_bake import place_bake, source_hash, FORMAT as SEARCH_BAKE_FORMAT
+from .tactical_bake import bake_definition as bake_tactics, place_bake as place_tactics
 
 
 def has_walkable_access(definition):
@@ -80,12 +82,18 @@ class Placement:
         return [left, top, max(p[0] for p in points) - left, max(p[1] for p in points) - top]
 
 
-def load_catalog(root):
+def load_catalog(root, *, strict=True):
     catalog = {}
     for path in sorted((root / "prototype/data/prefabs").glob("*.json")):
-        definition = json.loads(path.read_text(encoding="utf-8"))
-        if definition.get("format") != "revenant.facility_prefab.v1":
-            raise ValueError(f"지원하지 않는 시설 프리팹: {path}")
+        try:
+            definition = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(definition, dict) or definition.get("format") != "revenant.facility_prefab.v1":
+                raise ValueError("지원하지 않는 시설 프리팹 형식")
+        except (OSError, ValueError, TypeError) as error:
+            if strict:
+                raise ValueError(f"시설 프리팹을 읽을 수 없음: {path}") from error
+            warnings.warn(f"시설 프리팹 제외: {path.name}: {error}", stacklevel=2)
+            continue
         catalog[path.relative_to(root).as_posix()] = definition
     return catalog
 
@@ -118,7 +126,9 @@ def expand_instances(scene, root):
              "search_layouts": dict(scene.get("search_layouts", {}))}
     definitions = {}
     search_bakes = {}
+    tactical_bakes = {}
     scene["placed_prefabs"] = []
+    scene["tactical_sites"] = {}
     for row in scene.get("prefab_instances", ()):
         path = root / row["prefab"]
         if path not in definitions:
@@ -129,6 +139,7 @@ def expand_instances(scene, root):
             bake = json.loads(bake_path.read_text(encoding="utf-8")) if bake_path.exists() else None
             search_bakes[path] = (bake if bake is not None and bake.get("format") == SEARCH_BAKE_FORMAT
                                   and bake.get("source_hash") == source_hash(definition) else None)
+            tactical_bakes[path] = bake_tactics(definition)
         if definition.get("format") != "revenant.facility_prefab.v1":
             raise ValueError(f"지원하지 않는 시설 프리팹: {path}")
         if row.get("version", definition["version"]) != definition["version"]:
@@ -137,6 +148,7 @@ def expand_instances(scene, root):
         if angle % 90:
             raise ValueError("시설 배치는 90도 회전 단위여야 함")
         placement = Placement(row["id"], tuple(row["position"]), angle // 90)
+        scene["tactical_sites"][row["id"]] = place_tactics(tactical_bakes[path], placement)
         prefix = row["id"] + "/"
         if any(item["id"] == row["id"] for item in scene["placed_prefabs"]):
             raise ValueError(f"중복 프리팹 배치 ID: {row['id']}")

@@ -53,19 +53,22 @@ def plan_sites(seed, version, region_size, importance, attempt=0, *, catalog=Non
                       and extent >= item.get("minimum_extent", 0)
                       and region_size in item.get("region_sizes", REGION_PROFILES)
                       and importance in item.get("importance", IMPORTANCE)]
-        path, definition = rng.choice(candidates) if candidates else (None, None)
-        if definition:
-            local = Rect(*definition["bounds"])
-            connector = definition["connectors"]["vehicle"]
-        else:
-            width, height = SITE_SIZES[kind][size_index + 1]
-            grade = 0 if kind == "safehouse" else IMPORTANCE.index(importance)
-            if not basic:
-                width += 4 * rng.randint(grade, grade + 1)
-            local = Rect(-width / 2, -height / 2, width, height)
-            connector = {"position": [0, height / 2], "direction": [0, 1], "width_m": facility_road(kind)["width"]}
-        selected.append((kind, path, definition, local, connector))
-    selected.sort(key=lambda item: item[3].w * item[3].h, reverse=True)
+        primary = rng.choice(candidates) if candidates else None
+        if primary is not None:
+            candidates = [primary, *(row for row in candidates if row != primary)]
+        variants = [(path, definition, Rect(*definition["bounds"]), definition["connectors"]["vehicle"])
+                    for path, definition in candidates]
+        width, height = SITE_SIZES[kind][size_index + 1]
+        grade = 0 if kind == "safehouse" else IMPORTANCE.index(importance)
+        if not basic:
+            fallback_rng = rng if primary is None else random.Random(f"fallback:{version}:{seed}:{attempt}:{kind}")
+            width += 4 * fallback_rng.randint(grade, grade + 1)
+        fallback = Rect(-width / 2, -height / 2, width, height)
+        variants.append((None, None, fallback,
+                         {"position": [0, height / 2], "direction": [0, 1],
+                          "width_m": facility_road(kind)["width"]}))
+        selected.append((kind, variants))
+    selected.sort(key=lambda item: item[1][0][2].w * item[1][0][2].h, reverse=True)
     bounds = Rect(-extent / 2, -extent / 2, extent, extent)
     half, sites, reserved = extent // 2, [], [Rect(-8, -8, 16, 16)]
     stub_length = 12 if entries is not None else 4
@@ -98,53 +101,54 @@ def plan_sites(seed, version, region_size, importance, attempt=0, *, catalog=Non
         nonlocal budget
         if depth == len(ordered):
             return True
-        index, (kind, path, definition, local, connector) = ordered[depth]
+        index, (kind, variants) = ordered[depth]
         key = f"{kind}/{index}"
-        local_gate, normal = connector["position"], connector["direction"]
-        local_approach = [local_gate[i] + normal[i] * 12 for i in (0, 1)]
-        left, top = min(local.x, local_approach[0]) - 6, min(local.y, local_approach[1]) - 6
-        right, bottom = max(local.right, local_approach[0]) + 6, max(local.bottom, local_approach[1]) + 6
-        for _ in range(1 if basic else 160):
-            if budget <= 0:
-                return False
-            budget -= 1
-            x, y, turns = slots[kind] if basic else (rng.randrange(-half + 12, half - 12, 2),
-                                                    rng.randrange(-half + 12, half - 12, 2), rng.randrange(4))
-            placement = Placement(key, (x, y), turns)
-            # 연결 경계에서도 보호 반경을 확보해 이웃 지역 시설의 침범을 막는다.
-            if kind == "safehouse" and any(sign * placement.position[axis] > half - SAFEHOUSE_FACILITY_RADIUS
-                                           for axis, sign in (SIDES[entry['side']] for entry in entries)):
-                continue
-            area = Rect(*placement.rect((left, top, right - left, bottom - top)))
-            if (area.x < bounds.x + 8 or area.y < bounds.y + 8 or area.right > bounds.right - 8
-                    or area.bottom > bounds.bottom - 8 or any(area.overlaps(other) for other in reserved)):
-                continue
-            footprint = placement.rect((local.x, local.y, local.w, local.h))
-            if sites:
-                sx, sy = sites[0]["position"]
-                x, y, w, h = footprint
-                if math.hypot(max(x - sx, 0, sx - x - w), max(y - sy, 0, sy - y - h)) < SAFEHOUSE_FACILITY_RADIUS:
+        for path, definition, local, connector in variants:
+            local_gate, normal = connector["position"], connector["direction"]
+            local_approach = [local_gate[i] + normal[i] * 12 for i in (0, 1)]
+            left, top = min(local.x, local_approach[0]) - 6, min(local.y, local_approach[1]) - 6
+            right, bottom = max(local.right, local_approach[0]) + 6, max(local.bottom, local_approach[1]) + 6
+            for _ in range(1 if basic else 160):
+                if budget <= 0:
+                    return False
+                budget -= 1
+                x, y, turns = slots[kind] if basic else (rng.randrange(-half + 12, half - 12, 2),
+                                                        rng.randrange(-half + 12, half - 12, 2), rng.randrange(4))
+                placement = Placement(key, (x, y), turns)
+                # 연결 경계에서도 보호 반경을 확보해 이웃 지역 시설의 침범을 막는다.
+                if kind == "safehouse" and any(sign * placement.position[axis] > half - SAFEHOUSE_FACILITY_RADIUS
+                                               for axis, sign in (SIDES[entry['side']] for entry in entries)):
                     continue
-            gate, approach = placement.point(local_gate), placement.point(local_approach)
-            direction = rotate(normal, placement.turns)
-            sites.append({"id": key, "kind": kind, "name": definition["name"] if definition else SITE_SIZES[kind][0],
-                          "rect": footprint, "position": list(placement.position),
-                          "reserved": [area.x, area.y, area.w, area.h], "rotation": placement.turns * 90,
-                          "variant_id": definition["id"] if definition else f"{kind}/{region_size}/{importance}/{local.w}x{local.h}",
-                          "prefab": path, "prefab_version": definition["version"] if definition else None,
-                          "road": facility_road(kind),
-                          "importance": importance, "placeholder": definition is None,
-                          "connector": {"position": list(gate), "direction": list(direction), "width_m": connector["width_m"],
-                                        "approach": list(approach)}})
-            points[key], gates[key] = approach, gate
-            stubs.append((gate, approach))
-            reserved.append(area)
-            if place_site(depth + 1):
-                return True
-            sites.pop()
-            reserved.pop()
-            stubs.pop()
-            del points[key], gates[key]
+                area = Rect(*placement.rect((left, top, right - left, bottom - top)))
+                if (area.x < bounds.x + 8 or area.y < bounds.y + 8 or area.right > bounds.right - 8
+                        or area.bottom > bounds.bottom - 8 or any(area.overlaps(other) for other in reserved)):
+                    continue
+                footprint = placement.rect((local.x, local.y, local.w, local.h))
+                if sites:
+                    sx, sy = sites[0]["position"]
+                    x, y, w, h = footprint
+                    if math.hypot(max(x - sx, 0, sx - x - w), max(y - sy, 0, sy - y - h)) < SAFEHOUSE_FACILITY_RADIUS:
+                        continue
+                gate, approach = placement.point(local_gate), placement.point(local_approach)
+                direction = rotate(normal, placement.turns)
+                sites.append({"id": key, "kind": kind, "name": definition["name"] if definition else SITE_SIZES[kind][0],
+                              "rect": footprint, "position": list(placement.position),
+                              "reserved": [area.x, area.y, area.w, area.h], "rotation": placement.turns * 90,
+                              "variant_id": definition["id"] if definition else f"{kind}/{region_size}/{importance}/{local.w}x{local.h}",
+                              "prefab": path, "prefab_version": definition["version"] if definition else None,
+                              "road": facility_road(kind),
+                              "importance": importance, "placeholder": definition is None,
+                              "connector": {"position": list(gate), "direction": list(direction), "width_m": connector["width_m"],
+                                            "approach": list(approach)}})
+                points[key], gates[key] = approach, gate
+                stubs.append((gate, approach))
+                reserved.append(area)
+                if place_site(depth + 1):
+                    return True
+                sites.pop()
+                reserved.pop()
+                stubs.pop()
+                del points[key], gates[key]
         return False
 
     if not place_site(0):

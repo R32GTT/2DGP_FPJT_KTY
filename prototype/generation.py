@@ -1,6 +1,7 @@
 """시드로 작은 야외 시험 맵을 만들어 기존 장면 입력에 전달한다."""
 
 import random
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -13,7 +14,7 @@ from .geometry import Rect
 from .prefabs import Placement, has_walkable_access, load_catalog
 from .road_generation import build_basic_roads, build_roads, road_surface, validate_roads
 from .road_visuals import road_layers
-from .site_planning import IMPORTANCE, REGION_PROFILES, LayoutUnavailable, plan_sites
+from .site_planning import IMPORTANCE, REGION_PROFILES, SITE_SIZES, LayoutUnavailable, plan_sites
 
 
 GENERATION_VERSION = 10
@@ -36,11 +37,22 @@ def _sample(field, x, y):
 
 
 def generation_catalog(prefab_versions):
-    catalog = load_catalog(Path(__file__).resolve().parent.parent)
-    manifest = {path: definition["version"] for path, definition in catalog.items()}
+    available = load_catalog(Path(__file__).resolve().parent.parent, strict=False)
+    catalog = {}
+    for path, definition in available.items():
+        try:
+            valid = definition["kind"] in SITE_SIZES and has_walkable_access(definition)
+            if valid:
+                catalog[path] = definition
+            else:
+                warnings.warn(f"시설 프리팹 제외: {path}: 출입구 또는 내부 이동 연결 오류", stacklevel=2)
+        except (KeyError, TypeError, ValueError) as error:
+            warnings.warn(f"시설 프리팹 제외: {path}: {error}", stacklevel=2)
+    manifest = {path: definition["version"] for path, definition in available.items()
+                if isinstance(definition.get("version"), int)}
     if prefab_versions is not None and prefab_versions != manifest:
         raise ValueError("저장된 프리팹 목록·버전과 현재 생성 카탈로그가 다릅니다")
-    return {path: definition for path, definition in catalog.items() if has_walkable_access(definition)}, manifest
+    return catalog, manifest
 
 
 def site_colliders(sites, catalog):
