@@ -97,7 +97,7 @@ class CampaignBridge:
         if target > self.simulation.state.world_time:
             self.simulation.advance_to(target)
 
-    def report_contact(self, actor, region_id, point, seconds):
+    def report_contact(self, actor, region_id, point, seconds, *, predicted=False, radius_m=0.0):
         state = self.simulation.state
         unit = state.units.get(actor.source_unit)
         facility = self.node_facilities.get(unit.node_id) if unit else None
@@ -109,8 +109,9 @@ class CampaignBridge:
             return None
         if facility.region_id != region_id or not self._allow_report(region_id, seconds):
             return None
-        return self.simulation.apply_action({"type": "report_contact", "facility_id": facility.id,
-                                             "unit_id": unit.id, "position": list(point)})
+        return self.simulation.apply_action({"type": "report_predicted_contact" if predicted else "report_contact",
+                                             "facility_id": facility.id, "unit_id": unit.id,
+                                             "position": list(point), "radius_m": radius_m})
 
     def report_facility_attack(self, facility_id, point, seconds):
         facility = self.simulation.state.facilities[facility_id]

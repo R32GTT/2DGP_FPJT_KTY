@@ -165,6 +165,7 @@ class Operation:
     delivered_at: int | None = None
     completed_at: int | None = None
     report_xy: list[float] | None = None
+    report_radius_m: float = 0.0
     operating_distance_m: float = 0.0
 
 
@@ -379,6 +380,9 @@ def validate_state(state: CampaignState, *, include_history=True) -> None:
             require(operation.kind in QRF_OPERATIONS and len(operation.report_xy) == 2
                     and all(type(axis) in {int, float} and math.isfinite(axis) for axis in operation.report_xy),
                     "잘못된 위협 보고 위치")
+        require(type(operation.report_radius_m) in {int, float}
+                and math.isfinite(operation.report_radius_m)
+                and 0 <= operation.report_radius_m <= 100, "잘못된 위협 보고 범위")
         require(operation.phase in {"loading", "outbound", "unloading", "working", "turnaround", "returning",
                                     "completed", "cancelled", "stranded", "destroyed"}, "잘못된 작전 상태")
         require(operation.phase != "working" or operation.kind in {"repair", "recapture"}, "잘못된 거점 작업 상태")

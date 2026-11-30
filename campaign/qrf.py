@@ -38,7 +38,7 @@ def air_support_available(state, region_id):
 
 
 def order_troop_transport(state, origin, target, unit, route, kind, reason, delay, report_xy=None, *,
-                          cargo=None, known_blocked=()):
+                          cargo=None, known_blocked=(), report_radius_m=0.0):
     cargo = stock() if cargo is None else cargo
     provisions = transport_provisions(state, route)
     truck = min((vehicle for vehicle in state.vehicles.values()
@@ -49,6 +49,7 @@ def order_troop_transport(state, origin, target, unit, route, kind, reason, dela
         return None
     operation = Operation(state.new_id(), reason, kind, origin.id, target.id, route[0], route[-1],
                           [truck.id], [unit.id], state.world_time, route=route, report_xy=report_xy,
+                          report_radius_m=report_radius_m,
                           known_blocked=list(known_blocked))
     try:
         reserve(state, operation, cargo, stock(supplies=provisions))
@@ -91,7 +92,8 @@ def plan_redeployments(state):
                 break
 
 
-def dispatch_response(state, facility_id, *, report_xy=None, sighting=False):
+def dispatch_response(state, facility_id, *, report_xy=None, sighting=False, predicted=False,
+                      report_radius_m=0.0):
     target = state.facilities[facility_id]
     region = state.regions[target.region_id]
     command = regional_command(state, region.id)
@@ -102,6 +104,9 @@ def dispatch_response(state, facility_id, *, report_xy=None, sighting=False):
     if pending is not None:
         if sighting and command and signal and pending.phase in {"loading", "outbound"}:
             pending.report_xy = report_xy
+            pending.report_radius_m = report_radius_m
+            if predicted:
+                pending.reason = "예상 후퇴 지역 보고"
         return "already_dispatched", pending.id
     if not command:
         return "no_command", None
@@ -142,20 +147,23 @@ def dispatch_response(state, facility_id, *, report_xy=None, sighting=False):
                 if source_region is not region:
                     candidates.append(row)
 
-    reason = "순찰병의 확인된 접촉 보고" if sighting else "확인된 시설 공격 보고"
+    reason = ("예상 후퇴 지역 보고" if predicted else "순찰병의 확인된 접촉 보고"
+              if sighting else "확인된 시설 공격 보고")
     for _, _, origin_id, unit_id, route in sorted(motorized):
         origin = state.facilities[origin_id]
         source_command = regional_command(state, origin.region_id)
         delay = 12 if command.commander_lost or source_command.commander_lost else 5
         operation = order_troop_transport(state, origin, target, state.units[unit_id], route,
-                                         "motor_qrf", reason, delay, report_xy)
+                                         "motor_qrf", reason, delay, report_xy,
+                                         report_radius_m=report_radius_m)
         if operation is not None:
             return "ordered", operation.id
     if not candidates:
         return "no_squad", None
     _, _, origin_id, unit_id, route = min(candidates)
     operation = Operation(state.new_id(), reason, "qrf", origin_id, target.id, route[0], route[-1],
-                          [], [unit_id], state.world_time, route=route, report_xy=report_xy)
+                          [], [unit_id], state.world_time, route=route, report_xy=report_xy,
+                          report_radius_m=report_radius_m)
     reserve(state, operation, stock())
     source_command = regional_command(state, state.facilities[origin_id].region_id)
     delay = 12 if command.commander_lost or source_command.commander_lost else 5

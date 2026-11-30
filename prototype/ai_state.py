@@ -213,6 +213,14 @@ class Brain:
     radio: RadioState = field(default_factory=RadioState)
     post_facing: float | None = None
     resupply_at: float = 0.0
+    aggression: float = 0.5
+    tactical_mode: str = ""
+    tactical_goal: tuple | None = None
+    tactical_threat: tuple | None = None
+    tactical_until: float = 0.0
+    tactical_seen_at: float = -1000.0
+    tactical_qrf_reported_at: float = -1000.0
+    tactical_qrf_retry_at: float = 0.0
 
     @property
     def visible(self):

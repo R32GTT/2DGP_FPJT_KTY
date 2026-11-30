@@ -8,6 +8,7 @@ from .ai_state import (
     ActionPlan, ApproachMove, Brain, Incident, Intent, MoveRequest, SearchCue, Situation,
 )
 from .ai_combat import CombatController
+from .ai_tactics import TacticalCoordinator, aggression
 from .ai_search import SearchController
 from .ai_squad import SquadCoordinator
 from .ai_motion import MotionController, face, turn_toward, turn_indoor_gaze
@@ -29,6 +30,7 @@ class EnemyAI:
         self.cover_finder = CoverFinder(world)
         self.can_radio = can_radio
         self.report_contact, self.emit = report_contact, emit
+        self.report_prediction = None
         self.light_at = light_at
         self.vision_reach = None
         self.light_source = None
@@ -36,7 +38,8 @@ class EnemyAI:
         self.sight_reach = None
         self.exits = {point for key, point in world.navigation.nodes.items() if key.endswith("/outside")}
         self.incidents = {}
-        self.brains = {actor.id: Brain([tuple(point) for point in patrol], sense_at=index * 0.01)
+        self.brains = {actor.id: Brain([tuple(point) for point in patrol], sense_at=index * 0.01,
+                                       aggression=aggression(actor.id))
                        for index, (actor, patrol) in enumerate(zip(actors, patrols))}
         self.decisions = {}
         self.door_traffic = DoorTraffic()
@@ -45,6 +48,7 @@ class EnemyAI:
         self.search = SearchController(world, self.brains, self.incidents)
         self.combat = CombatController(world, self.brains, self.cover_finder)
         self.squad = SquadCoordinator(world, self.brains, self.incidents, self.can_radio)
+        self.tactics = TacticalCoordinator(world)
 
     def start_search_drill(self, actors, point):
         self.search.start_search_drill(actors, point)
@@ -136,7 +140,7 @@ class EnemyAI:
         self.door_traffic = DoorTraffic()
         self.crowd = CrowdMotion(self.world)
         for key, patrol in patrols.items():
-            self.brains[key] = Brain(patrol)
+            self.brains[key] = Brain(patrol, aggression=aggression(key))
 
     def _sense_actor(self, actor, brain, player, time, previous_facing, player_motion, *,
                      clear_sight=None, reach=None, source=None):
@@ -325,6 +329,29 @@ class EnemyAI:
             return None
         actor.state = "retreat"
         return ActionPlan(brain.combat.action_goal, memory.last_seen or brain.combat.cover_threat)
+
+    def _act_tactical(self, actor, brain, actors, intent, situation, time):
+        mode, target = brain.tactical_mode, brain.tactical_goal
+        threat = brain.tactical_threat
+        if not mode or situation.priority_search and brain.search.priority_cue.kind not in {"seen", "reported"}:
+            return None
+        if mode == "withdraw":
+            if target is None or brain.motion.failed(target, self.world.revision):
+                target = self.cover_finder.withdraw(actor, threat, ())
+                brain.tactical_goal = target
+            if target is None:
+                return None
+            actor.state = "retreat" if math.dist(actor.xy, target) > .5 else "combat_guard"
+            brain.look.point, brain.look.reason = threat, "후퇴 중 위협 경계"
+            return ActionPlan(target if actor.state == "retreat" else None, threat)
+        if mode != "pursue" or target is None:
+            return None
+        if math.dist(actor.xy, target) < .75 or brain.motion.failed(target, self.world.revision):
+            brain.tactical_mode = "searched"
+            return None
+        actor.state = "search"
+        self.search.watch_visible_space(actor, brain, threat, time)
+        return ActionPlan(target, threat, face=False, approximate=True)
 
     def _act_formation(self, actor, brain, actors, intent, situation, time):
         formation = brain.combat.formation
@@ -589,6 +616,34 @@ class EnemyAI:
                     continue
                 intents[actor.id].suppress_fire = True
 
+    def _report_predictions(self, actors, time):
+        if self.report_prediction is None:
+            return
+        groups = {}
+        for actor in actors:
+            if actor.hp <= 0:
+                continue
+            brain = self.brains[actor.id]
+            if brain.tactical_mode != "pursue" or brain.tactical_goal is None:
+                continue
+            age = time - brain.tactical_seen_at
+            if (not 2 <= age <= 10 or brain.radio.sent_at < brain.tactical_seen_at
+                    or brain.tactical_qrf_reported_at >= brain.tactical_seen_at
+                    or time < brain.tactical_qrf_retry_at):
+                continue
+            key = actor.source_unit or brain.incident or actor.id
+            groups.setdefault(key, []).append(actor)
+        for members in groups.values():
+            actor = min(members, key=lambda member: member.id)
+            brain = self.brains[actor.id]
+            radius = min(20.0, 2.0 + (time - brain.tactical_seen_at) * 2.5)
+            sent = self.report_prediction(actor, brain.tactical_goal, radius, time)
+            for member in members:
+                other = self.brains[member.id]
+                other.tactical_qrf_retry_at = time + 1.0
+                if sent:
+                    other.tactical_qrf_reported_at = brain.tactical_seen_at
+
     def update(self, actors, player, time, *, player_motion=1.0):
         self.search.begin_tick()
         self.squad.begin_tick(actors)
@@ -596,6 +651,8 @@ class EnemyAI:
         approach_looks = {}
         approaches = {}
         self.squad.maintain_incidents(time)
+        self.tactics.update(actors, self.brains, time)
+        self._report_predictions(actors, time)
         self.squad.unblock_search(actors, time)
         self.near_count = 0
         previous_facing = {actor.id: actor.facing for actor in actors}
@@ -646,7 +703,7 @@ class EnemyAI:
                 if decision is None:
                     decision = self.decisions[actor.id] = ActorDecision([
                         self._act_radio, self._act_yield, self._act_regroup, self._act_boarding,
-                        self._act_contact, self._act_peek, self._act_formation, self._act_notice,
+                        self._act_contact, self._act_peek, self._act_tactical, self._act_formation, self._act_notice,
                         self._act_search, self._act_sound, self._act_patrol,
                     ])
                 plan = decision.choose(actor, brain, actors, intent, situation, time)

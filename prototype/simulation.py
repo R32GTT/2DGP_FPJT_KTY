@@ -133,6 +133,7 @@ class PlaySimulation:
                           light_at=self._light_at)
         self.ai.vision_reach = self._vision_reach
         self.ai.light_source = self._light_source
+        self.ai.report_prediction = self._report_prediction
         weapon_roles = {role: spec for spec in self.specs.values() for role in spec.issue_roles}
         self.presence = (CampaignPresence(self.world, self.campaign, self.roster, self.ai, weapon_roles)
                          if self.world.data.get("generation") else None)
@@ -353,6 +354,20 @@ class PlaySimulation:
         if result and result[0] == "ordered":
             self.message = "목격 보고 전달 · 다른 지역에서 지원 병력 출발 준비"
             self.events.emit("support_ordered", seconds, actor, operation_id=result[1], report=point)
+        return True
+
+    def _report_prediction(self, actor, point, radius, seconds):
+        if self.presence is None:
+            return False
+        region = self._radio_region(actor)
+        if not self.campaign.can_radio_locally(region):
+            return False
+        result = self.campaign.report_contact(actor, region, point, seconds,
+                                              predicted=True, radius_m=radius)
+        if result is None:
+            return False
+        self.events.emit("retreat_region_reported", seconds, actor, report=point, radius=radius,
+                         response=result[0])
         return True
 
     def _expire_alarms(self):
