@@ -45,6 +45,7 @@ class MotionState:
     progress_point: tuple | None = None
     progress_at: float = 0.0
     pending_goal: tuple | None = None
+    pending_at: float = 0.0
     stalled_goal: tuple | None = None
     stall_count: int = 0
     blocked_by: str = ""
@@ -80,6 +81,7 @@ class MotionState:
     def cancel(self):
         self.path.clear()
         self.goal = self.pending_goal = self.progress_point = None
+        self.pending_at = 0.0
         self.route_failed = False
         self.stalled_goal, self.stall_count = None, 0
 

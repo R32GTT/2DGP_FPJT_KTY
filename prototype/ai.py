@@ -711,7 +711,11 @@ class EnemyAI:
     def update(self, actors, player, time, *, player_motion=1.0):
         self.search.begin_tick()
         self.squad.begin_tick(actors)
-        intents, budget = {}, 1
+        intents, budget = {}, 2 if len(actors) >= 32 else 1
+        if len(actors) >= 32:
+            self.motion.prepare_routes(actors, self.brains, budget, time)
+        else:
+            self.motion.route_owners = None
         approach_looks = {}
         approaches = {}
         self.squad.maintain_incidents(time)

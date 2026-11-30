@@ -41,10 +41,18 @@ class MotionController:
     def __init__(self, world, emit=None):
         self.world = world
         self.emit = emit
+        self.route_owners = None
+
+    def prepare_routes(self, actors, brains, budget, time):
+        waiting = [(brains[actor.id].motion.pending_at, actor.id)
+                   for actor in actors if brains[actor.id].motion.pending_goal is not None
+                   and actor.hp > 0 and brains[actor.id].motion.plan_at <= time]
+        self.route_owners = {key for _, key in sorted(waiting)[:budget]} if waiting else None
 
     def move(self, actor, brain, intent, request, time, budget):
         motion = brain.motion
         goal = request.goal
+        previous_pending = motion.pending_goal
         motion.pending_goal = None
         if goal is None:
             motion.cancel()
@@ -83,7 +91,8 @@ class MotionController:
                 motion.path.clear()
                 motion.path_revision = -1
                 invalid = True
-        if budget and (changed or invalid) and time >= motion.plan_at:
+        if budget and (self.route_owners is None or actor.id in self.route_owners) and (
+                changed or invalid) and time >= motion.plan_at:
             options = nav.nearby_goals(goal, True) if request.approximate else [goal]
             motion.path = []
             for point in options:
@@ -91,11 +100,14 @@ class MotionController:
                 if motion.path:
                     break
             motion.goal, motion.path_revision, motion.plan_at = goal, self.world.revision, time + 0.2
+            motion.pending_at = 0.0
             motion.route_failed = not motion.path
             motion.progress_at, motion.progress_point = time, actor.xy
             budget -= 1
         elif changed or invalid:
             motion.pending_goal = goal
+            if previous_pending != goal:
+                motion.pending_at = time
         if changed and motion.goal != goal and actor.state != "combat":
             return budget
         if invalid and motion.path_revision != self.world.revision:
