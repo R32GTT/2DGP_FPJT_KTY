@@ -818,8 +818,11 @@ class PlaySimulation:
             if intent.retreat_fire:
                 if (self.combat.clear_fire_line(actor, self.player, self.world)
                         and self.combat.fire(actor, self.world, self.time)):
-                    pressure = self.ai.brains[actor.id].combat.suppression
-                    self.ai.brains[actor.id].combat.fire_at = self.time + 0.7 * (1 + pressure * 2)
+                    combat = self.ai.brains[actor.id].combat
+                    if self.time - combat.incoming_at < 1:
+                        self.ai.combat.record_shot(actor, self.time, return_fire=True)
+                    else:
+                        combat.fire_at = self.time + 0.7 * (1 + combat.suppression * 2)
             elif intent.suppress_fire:
                 if self.combat.fire(actor, self.world, self.time):
                     self.ai.combat.record_shot(actor, self.time, return_fire=intent.return_fire)

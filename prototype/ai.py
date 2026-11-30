@@ -577,8 +577,7 @@ class EnemyAI:
             if not brain.search.task.staging:
                 brain.search.task.scan.exposure.clear()
         intent.retreat_fire = bool(not plan.mode and actor.state == "retreat" and brain.visible
-            and ((any(intent.direction) and combat.suppression < 0.85)
-                 or (combat.action == "cover" and not moving_to_cover))
+            and (any(intent.direction) or (combat.action == "cover" and not moving_to_cover))
             and combat.action in {"cover", "retreat"} and time >= combat.fire_at
             and weapon and weapon.chambered and not weapon.reloading)
         return budget

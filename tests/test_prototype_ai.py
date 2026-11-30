@@ -209,6 +209,25 @@ class PrototypeAITests(unittest.TestCase):
         self.assertIn("peek", actions)
         self.assertIn("peek_return", actions)
 
+    def test_live_player_fire_allows_cover_movement_fire_and_smoke(self):
+        simulation, (guard,) = field_approach(1, distance=15)
+        simulation.player.hp = 10000
+        guard.inventory["throwable:smoke"] = 1
+        with patch.object(simulation.combat, "_damage", return_value=False):
+            for _ in range(240):
+                simulation.step(aim=guard.xy, firing=True, trigger_pressed=True)
+
+        shots = [event for event in simulation.events.history
+                 if event.kind == "weapon_fired" and event.source == guard.id]
+        throws = [event for event in simulation.events.history if event.kind == "enemy_throw"
+                  and event.source == guard.id]
+        cover = simulation.ai.brains[guard.id].combat.action_goal
+        self.assertTrue(shots)
+        self.assertGreaterEqual(shots[0].time, simulation.ai.brains[guard.id].contact_at)
+        self.assertLess(shots[0].time, 3)
+        self.assertGreater(math.dist(shots[0].position, cover), 0.3)
+        self.assertTrue(any(event.data["throwable"] == "smoke" for event in throws))
+
     def test_sight_and_hitscan_only_consider_actors_on_the_same_floor(self):
         world = SimpleNamespace(geometry=SpatialIndex())
         player = Actor("player", Position(0, 0, 0), team="player", active_weapon="ar_a")
