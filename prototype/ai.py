@@ -143,6 +143,7 @@ class EnemyAI:
         self.squad.assign_at = 0.0
         self.door_traffic = DoorTraffic()
         self.crowd = CrowdMotion(self.world)
+        self.tactics = TacticalCoordinator(self.world)
         for key, patrol in patrols.items():
             self.brains[key] = Brain(patrol, aggression=aggression(key))
 
@@ -698,7 +699,9 @@ class EnemyAI:
             actor = min(members, key=lambda member: member.id)
             brain = self.brains[actor.id]
             radius = min(20.0, 2.0 + (time - brain.tactical_seen_at) * 2.5)
-            sent = self.report_prediction(actor, brain.tactical_goal, radius, time)
+            key = actor.source_unit or brain.incident or actor.id
+            predicted = self.tactics.predictions.get(key, brain.tactical_goal)
+            sent = self.report_prediction(actor, predicted, radius, time)
             for member in members:
                 other = self.brains[member.id]
                 other.tactical_qrf_retry_at = time + 1.0
