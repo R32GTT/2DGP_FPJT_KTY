@@ -65,17 +65,28 @@ class EnemyAI:
                 self.brains[event.source].combat.fired_at = event.time
             if event.kind == "pressure" and event.source in self.brains:
                 brain = self.brains[event.source]
+                memory, combat = brain.memory, brain.combat
+                # 피격 자체가 교전 경계를 올리므로, 그 이전의 확인된 접촉만 발사 자격으로 쓴다.
+                known_at = max(
+                    memory.seen_at if brain.contact_at is not None else -math.inf,
+                    memory.reported_at if memory.reported is not None and memory.report_source else -math.inf)
+                engaged_before = memory.visible or event.time - known_at <= config.RETURN_FIRE_CONTACT_AGE_S
                 strength = event.data["strength"] * min(1.5, event.data["caliber"] / 18)
-                brain.combat.suppression = min(1.0, brain.combat.suppression + strength)
-                brain.combat.pressure_at = event.time
+                combat.suppression = min(1.0, combat.suppression + strength)
+                combat.pressure_at = event.time
                 bearing = round(event.data["incoming"] / (math.pi / 8)) * (math.pi / 8)
                 distance = 6 if event.data["close"] else 11
                 origin = event.position
-                brain.combat.incoming = (origin[0] + math.cos(bearing) * distance, origin[1] + math.sin(bearing) * distance)
-                brain.combat.incoming_at = event.time
+                combat.incoming = (origin[0] + math.cos(bearing) * distance, origin[1] + math.sin(bearing) * distance)
+                combat.incoming_at = event.time
+                if engaged_before and event.time >= combat.return_fire_retry_at:
+                    combat.return_fire_point = combat.incoming
+                    combat.return_fire_until = event.time + config.RETURN_FIRE_WINDOW_S
+                    combat.return_fire_retry_at = event.time + config.RETURN_FIRE_RETRY_S
+                    combat.return_fire_check_at = event.time
                 brain.sense_at = min(brain.sense_at, event.time)
                 if event.data["hit"] or event.data["close"]:
-                    brain.combat.combat_alert_until = event.time + config.COMBAT_ALERT_SECONDS
+                    combat.combat_alert_until = event.time + config.COMBAT_ALERT_SECONDS
         if not noises:
             return
         indoors = getattr(self.world, "is_indoors", None)
@@ -644,44 +655,64 @@ class EnemyAI:
 
     def _suppressive_fire(self, actors, intents, time, previous_facing):
         groups = {}
+        door_controlled = {passage.actor_id for passage in self.door_traffic.passages.values()}
         for actor in actors:
             intent = intents.get(actor.id)
-            if intent is None or intent.fire or intent.retreat_fire or intent.throwable_kind or actor.hp <= 0:
+            if (intent is None or intent.fire or intent.retreat_fire or intent.throwable_kind
+                    or intent.reload or actor.id in door_controlled or actor.hp <= 0):
                 continue
             brain, weapon = self.brains[actor.id], actor.weapon
             memory, combat = brain.memory, brain.combat
-            if (memory.visible or memory.last_seen is None or time - memory.seen_at > 3.0
+            reactive = combat.return_fire_point is not None and time < combat.return_fire_until
+            target = combat.return_fire_point if reactive else memory.last_seen
+            if (memory.visible or target is None or
+                    (not reactive and (time - memory.seen_at > 3.0 or brain.search.task.sweep is not None))
                     or time >= combat.combat_alert_until or actor.state not in {"search", "combat_guard", "retreat"}
-                    or combat.action in {"peek_return", "reload", "retreat"}
-                    or brain.search.task.sweep is not None or weapon is None or not weapon.chambered
+                    or combat.action in {"peek_return", "reload"}
+                    or (not reactive and combat.action == "retreat" and any(intent.direction))
+                    or brain.motion.door_wait or brain.motion.door_stack is not None
+                    or (reactive and time < combat.return_fire_check_at)
+                    or weapon is None or not weapon.chambered
                     or weapon.reloading or time < combat.fire_at or time < actor.equip_until
-                    or math.dist(actor.xy, memory.last_seen) > weapon.spec.range_m):
+                    or math.dist(actor.xy, target) > weapon.spec.range_m):
                 continue
-            key = actor.source_unit or brain.incident or actor.id
-            groups.setdefault(key, []).append(actor)
+            key = actor.position.floor, actor.source_unit or brain.incident or actor.id
+            groups.setdefault(key, []).append((actor, target, reactive))
         for members in groups.values():
             limit = max(1, len(members) // 3)
-            members.sort(key=lambda actor: (self.brains[actor.id].combat.suppression,
-                                            actor.id))
-            for actor in members[:limit]:
-                brain, target = self.brains[actor.id], self.brains[actor.id].memory.last_seen
+            members.sort(key=lambda row: (not row[2], self.brains[row[0].id].combat.fired_at,
+                                          self.brains[row[0].id].combat.suppression, row[0].id))
+            issued = 0
+            for actor, target, reactive in members:
+                if issued >= limit:
+                    break
+                brain = self.brains[actor.id]
+                if reactive and self.world.geometry.raycast(actor.xy, target, category="bullet") is not None:
+                    brain.combat.return_fire_check_at = time + config.RETURN_FIRE_BLOCKED_RETRY_S
+                    continue
                 dx, dy = target[0] - actor.xy[0], target[1] - actor.xy[1]
                 bearing = math.atan2(dy, dx)
                 actor.facing = turn_toward(previous_facing[actor.id], bearing, 1 / 60,
                                            rate=config.INDOOR_TURN_RADIANS_PER_S)
-                brain.look.point, brain.look.reason = target, "마지막 목격 위치 제압"
+                brain.look.point, brain.look.reason = target, (
+                    "피탄 방향 대응" if reactive else "마지막 목격 위치 제압")
                 if abs(math.remainder(bearing - actor.facing, math.tau)) > math.radians(8):
                     continue
                 muzzle = weapon_pose(actor)[1]
                 if (self.world.geometry.raycast(actor.xy, muzzle, category="bullet") is not None
                         or self.world.geometry.raycast(muzzle, target, category="bullet") is not None):
+                    if reactive:
+                        brain.combat.return_fire_check_at = time + config.RETURN_FIRE_BLOCKED_RETRY_S
                     continue
                 if any(other.id != actor.id and other.hp > 0 and other.team == actor.team
                        and other.position.floor == actor.position.floor
                        and segment_distance(*other.xy, *muzzle, *target) < other.radius + .2
                        for other in actors):
+                    if reactive:
+                        brain.combat.return_fire_check_at = time + config.RETURN_FIRE_ALLY_RETRY_S
                     continue
                 intents[actor.id].suppress_fire = True
+                issued += 1
 
     def _report_predictions(self, actors, time):
         if self.report_prediction is None:

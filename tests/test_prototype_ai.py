@@ -150,6 +150,40 @@ class PrototypeAITests(unittest.TestCase):
         self.assertEqual(simulation.ai.brains[guard.id].combat.action, "retreat")
         self.assertGreater(math.dist(guard.xy, simulation.player.xy), start + 0.5)
 
+    def test_pressure_return_fire_uses_prior_contact_and_a_bounded_bearing(self):
+        simulation, (guard,) = field_approach(1)
+        simulation.player.position = Position(5, -65)
+        ai = simulation.ai
+        ai.vision_reach = lambda *_: .1
+        bus = EventBus()
+
+        def pressure(time, bearing=0):
+            bus.emit("pressure", time, guard, strength=.7, caliber=30,
+                     incoming=bearing, hit=True, close=True)
+            ai.receive([guard], bus.drain())
+
+        pressure(1)
+        self.assertFalse(ai.update([guard], simulation.player, 1)[guard.id].suppress_fire)
+        brain = ai.brains[guard.id]
+        self.assertIsNone(brain.combat.return_fire_point)
+
+        establish_contact(ai, [guard], simulation.player, time=1.1)
+        brain.memory.visible = False
+        pressure(2)
+        intent = ai.update([guard], simulation.player, 2)[guard.id]
+        self.assertTrue(intent.suppress_fire)
+        self.assertNotEqual(brain.combat.return_fire_point, simulation.player.xy)
+        first_point, first_until = brain.combat.return_fire_point, brain.combat.return_fire_until
+        pressure(2.5, math.pi / 2)
+        self.assertEqual((brain.combat.return_fire_point, brain.combat.return_fire_until),
+                         (first_point, first_until))
+
+        simulation.world.geometry.add(Collider("return_fire_wall", Rect(-13, -66, 1, 2)))
+        self.assertFalse(ai.update([guard], simulation.player, 2.6)[guard.id].suppress_fire)
+        simulation.world.geometry.remove("return_fire_wall")
+        brain.memory.last_seen = None
+        self.assertFalse(ai.update([guard], simulation.player, first_until + .1)[guard.id].suppress_fire)
+
     def test_sight_and_hitscan_only_consider_actors_on_the_same_floor(self):
         world = SimpleNamespace(geometry=SpatialIndex())
         player = Actor("player", Position(0, 0, 0), team="player", active_weapon="ar_a")
