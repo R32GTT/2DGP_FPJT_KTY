@@ -13,7 +13,10 @@ class CombatController:
     def has_support(self, actor, brain, actors, threat, time):
         return any(other.id != actor.id and other.hp > 0
                    and other.position.floor == actor.position.floor
-                   and (ally := self.brains[other.id]).incident == brain.incident
+                   and (ally := self.brains[other.id])
+                   and ((actor.source_unit and actor.source_unit == other.source_unit)
+                        or (not actor.source_unit and not other.source_unit
+                            and brain.incident and ally.incident == brain.incident))
                    and ally.combat.action in {"advance", "fire"} and ally.visible
                    and time - ally.combat.fired_at < 1.5
                    and other.weapon is not None and other.weapon.chambered and not other.weapon.reloading

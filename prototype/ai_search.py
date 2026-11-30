@@ -284,7 +284,23 @@ class SearchController:
                 point = next((p for p in available if math.dist(actor.xy, p) < .15
                               and geometry.raycast(actor.xy, p, category="sight") is None), None)
             scan.walk_look, scan.urgent_focus = point, point in revealed
-        brain.look.point = point
+        gaze = point
+        if point is not None and point not in corners:
+            if (scan.gaze_anchor != point or scan.gaze_origin is None
+                    or math.dist(actor.xy, scan.gaze_origin) > 1.5):
+                nearby = sorted((sample for sample in pending if math.dist(sample, point) < 2.5
+                                 and math.dist(actor.xy, sample) <= scan_range),
+                                key=lambda sample: (math.dist(sample, point), sample))[:6]
+                visible = [sample for sample, clear in zip(
+                    nearby, geometry.sight_flags(actor.xy, nearby, floor=actor.position.floor)) if clear]
+                if visible:
+                    center = (sum(sample[0] for sample in visible) / len(visible),
+                              sum(sample[1] for sample in visible) / len(visible))
+                    gaze = center if geometry.raycast(actor.xy, center, category="sight") is None else point
+                scan.gaze_anchor, scan.gaze_origin, scan.gaze_point = point, actor.xy, gaze
+            else:
+                gaze = scan.gaze_point
+        brain.look.point = gaze
         brain.look.reason = ("정지 중 공간 확인" if stationary else "이동 중 공간 확인") if point else "주시 방향 유지"
         if point in corners:
             sweep.corner_claims[actor.id] = point, time + config.INDOOR_WALK_LOOK_INTERVAL_S

@@ -131,6 +131,9 @@ class LookState:
 class ScanState:
     walk_look: tuple | None = None
     walk_look_started: bool = False
+    gaze_anchor: tuple | None = None
+    gaze_origin: tuple | None = None
+    gaze_point: tuple | None = None
     exposure: dict[tuple[float, float], float] = field(default_factory=dict)
     occluded: set[tuple[float, float]] = field(default_factory=set)
     urgent_focus: bool = False
