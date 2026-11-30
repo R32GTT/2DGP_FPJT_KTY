@@ -1,5 +1,6 @@
 """관측 정보로 행동을 선택하고 각 담당의 실행 요청을 연결한다."""
 
+from collections import deque
 import math
 
 from py_trees.common import Status
@@ -34,6 +35,7 @@ class EnemyAI:
         self.throwable_specs = {}
         self.throw_clear = None
         self.throw_claims = {}
+        self.trace = deque(maxlen=256)
         self.light_at = light_at
         self.vision_reach = None
         self.light_source = None
@@ -136,6 +138,7 @@ class EnemyAI:
         patrols = {key: brain.patrol for key, brain in self.brains.items()}
         self.decisions.clear()
         self.throw_claims.clear()
+        self.trace.clear()
         self.brains.clear()
         self.incidents.clear()
         self.squad.approaches.clear()
@@ -755,6 +758,7 @@ class EnemyAI:
             if actor.hp <= 0:
                 continue
             brain, intent = self.brains[actor.id], Intent()
+            previous_action = actor.state, brain.combat.action, brain.tactical_mode
             situation = self._sense_actor(actor, brain, player, time, previous_facing, player_motion,
                                           clear_sight=sight.get(actor.id), reach=reaches.get(actor.id),
                                           source=sources.get(actor.id))
@@ -778,6 +782,14 @@ class EnemyAI:
                 plan = decision.choose(actor, brain, actors, intent, situation, time)
                 budget = self._execute_plan(
                     actor, brain, intent, plan, situation, time, budget, previous_facing, approaches, approach_looks)
+            current_action = actor.state, brain.combat.action, brain.tactical_mode
+            if current_action != previous_action:
+                self.trace.append({"at": round(time, 2), "actor": actor.id,
+                                   "from": previous_action, "to": current_action,
+                                   "goal": brain.combat.action_goal or brain.tactical_goal or brain.motion.goal,
+                                   "visible": brain.memory.visible,
+                                   "suppression": round(brain.combat.suppression, 2),
+                                   "look": brain.look.reason})
             intents[actor.id] = intent
         self.squad.move_approaches(approaches, time, budget, self.motion, self.search)
         self.squad.update_regroups(actors, time)
