@@ -233,6 +233,7 @@ class Brain:
 class Intent:
     direction: tuple = (0, 0)
     fire: bool = False
+    suppress_fire: bool = False
     retreat_fire: bool = False
     reload: bool = False
     open_door: bool = False

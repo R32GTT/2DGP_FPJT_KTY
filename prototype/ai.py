@@ -13,10 +13,12 @@ from .ai_squad import SquadCoordinator
 from .ai_motion import MotionController, face, turn_toward, turn_indoor_gaze
 from .ai_crowd import CrowdMotion
 from .cover import CoverFinder
+from .geometry import segment_distance
 from .door_traffic import DoorTraffic
 from .perception import (INSPECT_THRESHOLD, NOTICE_THRESHOLD, SOUND_MEMORY_SECONDS, SIGHT_RANGE,
                          SIGHT_RETENTION_MARGIN,
                          hear, sight_sample, update_vision)
+from .weapons import weapon_pose
 
 from . import ai_config as config
 
@@ -503,8 +505,10 @@ class EnemyAI:
             brain.motion.speed = 0.0
             if not brain.search.task.staging:
                 brain.search.task.scan.exposure.clear()
-        intent.retreat_fire = bool(not plan.mode and actor.state == "retreat" and brain.visible and any(intent.direction)
-            and combat.action in {"cover", "retreat"} and combat.suppression < 0.85 and time >= combat.fire_at
+        intent.retreat_fire = bool(not plan.mode and actor.state == "retreat" and brain.visible
+            and ((any(intent.direction) and combat.suppression < 0.85)
+                 or (combat.action == "cover" and not moving_to_cover))
+            and combat.action in {"cover", "retreat"} and time >= combat.fire_at
             and weapon and weapon.chambered and not weapon.reloading)
         return budget
 
@@ -543,6 +547,47 @@ class EnemyAI:
                     self.search.confirm_view(actor, brain, time)
             elif actor.id in intents and self.brains[actor.id].look.point is not None:
                 face(actor, self.brains[actor.id].look.point)
+
+    def _suppressive_fire(self, actors, intents, time, previous_facing):
+        groups = {}
+        for actor in actors:
+            intent = intents.get(actor.id)
+            if intent is None or intent.fire or intent.retreat_fire or actor.hp <= 0:
+                continue
+            brain, weapon = self.brains[actor.id], actor.weapon
+            memory, combat = brain.memory, brain.combat
+            if (memory.visible or memory.last_seen is None or time - memory.seen_at > 3.0
+                    or time >= combat.combat_alert_until or actor.state not in {"search", "combat_guard", "retreat"}
+                    or combat.action in {"peek_return", "reload", "retreat"}
+                    or brain.search.task.sweep is not None or weapon is None or not weapon.chambered
+                    or weapon.reloading or time < combat.fire_at or time < actor.equip_until
+                    or math.dist(actor.xy, memory.last_seen) > weapon.spec.range_m):
+                continue
+            key = actor.source_unit or brain.incident or actor.id
+            groups.setdefault(key, []).append(actor)
+        for members in groups.values():
+            limit = max(1, len(members) // 3)
+            members.sort(key=lambda actor: (self.brains[actor.id].combat.suppression,
+                                            actor.id))
+            for actor in members[:limit]:
+                brain, target = self.brains[actor.id], self.brains[actor.id].memory.last_seen
+                dx, dy = target[0] - actor.xy[0], target[1] - actor.xy[1]
+                bearing = math.atan2(dy, dx)
+                actor.facing = turn_toward(previous_facing[actor.id], bearing, 1 / 60,
+                                           rate=config.INDOOR_TURN_RADIANS_PER_S)
+                brain.look.point, brain.look.reason = target, "마지막 목격 위치 제압"
+                if abs(math.remainder(bearing - actor.facing, math.tau)) > math.radians(8):
+                    continue
+                muzzle = weapon_pose(actor)[1]
+                if (self.world.geometry.raycast(actor.xy, muzzle, category="bullet") is not None
+                        or self.world.geometry.raycast(muzzle, target, category="bullet") is not None):
+                    continue
+                if any(other.id != actor.id and other.hp > 0 and other.team == actor.team
+                       and other.position.floor == actor.position.floor
+                       and segment_distance(*other.xy, *muzzle, *target) < other.radius + .2
+                       for other in actors):
+                    continue
+                intents[actor.id].suppress_fire = True
 
     def update(self, actors, player, time, *, player_motion=1.0):
         self.search.begin_tick()
@@ -614,6 +659,7 @@ class EnemyAI:
         self.crowd.apply(actors, intents, time, self.brains,
                          controlled={passage.actor_id for passage in self.door_traffic.passages.values()})
         self._finish_looks(actors, intents, approach_looks, time, previous_facing)
+        self._suppressive_fire(actors, intents, time, previous_facing)
         self.combat.blocked_search_budget = 4 if self.near_count >= 64 else 8 if self.near_count >= 32 else None
         self.squad.end_tick()
         return intents
