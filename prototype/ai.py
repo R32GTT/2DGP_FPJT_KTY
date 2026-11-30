@@ -31,6 +31,9 @@ class EnemyAI:
         self.can_radio = can_radio
         self.report_contact, self.emit = report_contact, emit
         self.report_prediction = None
+        self.throwable_specs = {}
+        self.throw_clear = None
+        self.throw_claims = {}
         self.light_at = light_at
         self.vision_reach = None
         self.light_source = None
@@ -132,6 +135,7 @@ class EnemyAI:
     def reset(self):
         patrols = {key: brain.patrol for key, brain in self.brains.items()}
         self.decisions.clear()
+        self.throw_claims.clear()
         self.brains.clear()
         self.incidents.clear()
         self.squad.approaches.clear()
@@ -575,11 +579,68 @@ class EnemyAI:
             elif actor.id in intents and self.brains[actor.id].look.point is not None:
                 face(actor, self.brains[actor.id].look.point)
 
+    def _throwable_decisions(self, actors, intents, time, previous_facing):
+        if not self.throwable_specs or self.throw_clear is None:
+            return
+        self.throw_claims = {key: value for key, value in self.throw_claims.items() if time < value[1]}
+        for actor in actors:
+            intent = intents.get(actor.id)
+            if intent is None or actor.hp <= 0:
+                continue
+            brain = self.brains[actor.id]
+            combat, memory = brain.combat, brain.memory
+            if (time >= combat.combat_alert_until or time < combat.throw_until
+                    or brain.radio.started_at is not None or combat.peek_home is not None
+                    or actor.state not in {"combat", "retreat", "combat_guard"}):
+                continue
+            group = actor.source_unit or brain.incident or actor.id
+            claim = self.throw_claims.get(group)
+            if claim is not None and claim[0] != actor.id:
+                continue
+            threat = memory.last_seen if memory.last_seen is not None and time - memory.seen_at < 3 else None
+            if threat is None:
+                continue
+            distance = math.dist(actor.xy, threat)
+            pressure = combat.suppression
+            kind, target = None, None
+            if actor.inventory.get("throwable:smoke", 0) and (pressure >= .55 or brain.tactical_mode == "withdraw"):
+                kind = "smoke"
+                fraction = min(4.0 / max(distance, .01), .7)
+                target = (actor.xy[0] + (threat[0] - actor.xy[0]) * fraction,
+                          actor.xy[1] + (threat[1] - actor.xy[1]) * fraction)
+                if any(cloud.floor == actor.position.floor and math.dist(cloud.position, target) < cloud.radius + 2
+                       for cloud in self.world.geometry.smoke):
+                    kind = None
+            elif (actor.inventory.get("throwable:frag", 0) and time - memory.seen_at < 1.5
+                  and pressure < .75 and combat.action in {"cover", "pin"}
+                  and brain.contact_at is not None and time - brain.contact_at >= 2
+                  and 5 <= distance <= self.throwable_specs["frag"].throw_range):
+                kind, target = "frag", threat
+            if kind is None or not self.throw_clear(actor, target):
+                continue
+            effect = self.throwable_specs[kind].effect
+            if kind == "frag" and any(other.hp > 0 and other.team == actor.team
+                                       and other.position.floor == actor.position.floor
+                                       and math.dist(other.xy, target) < effect.radius + 1.5 for other in actors):
+                continue
+            self.throw_claims[group] = actor.id, time + 1.5
+            bearing = math.atan2(target[1] - actor.xy[1], target[0] - actor.xy[0])
+            actor.facing = turn_toward(previous_facing[actor.id], bearing, 1 / 60,
+                                       rate=config.PATH_TURN_RADIANS_PER_S)
+            brain.look.point, brain.look.reason = target, "투척 지점 확인"
+            intent.direction = (0, 0)
+            intent.open_door = False
+            intent.fire = intent.retreat_fire = intent.suppress_fire = intent.reload = False
+            if abs(math.remainder(bearing - actor.facing, math.tau)) <= math.radians(12):
+                intent.throwable_kind, intent.throwable_target = kind, target
+                combat.throw_until = time + 9.0
+                self.throw_claims[group] = actor.id, time + 2.0
+
     def _suppressive_fire(self, actors, intents, time, previous_facing):
         groups = {}
         for actor in actors:
             intent = intents.get(actor.id)
-            if intent is None or intent.fire or intent.retreat_fire or actor.hp <= 0:
+            if intent is None or intent.fire or intent.retreat_fire or intent.throwable_kind or actor.hp <= 0:
                 continue
             brain, weapon = self.brains[actor.id], actor.weapon
             memory, combat = brain.memory, brain.combat
@@ -716,6 +777,7 @@ class EnemyAI:
         self.crowd.apply(actors, intents, time, self.brains,
                          controlled={passage.actor_id for passage in self.door_traffic.passages.values()})
         self._finish_looks(actors, intents, approach_looks, time, previous_facing)
+        self._throwable_decisions(actors, intents, time, previous_facing)
         self._suppressive_fire(actors, intents, time, previous_facing)
         self.combat.blocked_search_budget = 4 if self.near_count >= 64 else 8 if self.near_count >= 32 else None
         self.squad.end_tick()

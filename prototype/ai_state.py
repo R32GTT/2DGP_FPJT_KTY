@@ -99,6 +99,7 @@ class CombatState:
     action: str = ""
     action_goal: tuple | None = None
     action_until: float = 0.0
+    throw_until: float = 0.0
     cover_threat: tuple | None = None
     cover_revision: int = -1
     peek_home: tuple | None = None
@@ -242,6 +243,8 @@ class Intent:
     direction: tuple = (0, 0)
     fire: bool = False
     suppress_fire: bool = False
+    throwable_kind: str = ""
+    throwable_target: tuple | None = None
     retreat_fire: bool = False
     reload: bool = False
     open_door: bool = False

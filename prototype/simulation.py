@@ -108,6 +108,9 @@ class PlaySimulation:
             actor.loadout = {key: WeaponState.ready(self.specs[key])}
             actor.active_weapon = key
             actor.inventory[f"ammo:{actor.weapon.spec.ammo_type}"] = actor.weapon.reserve
+            slot = crc32(actor.id.encode("utf-8")) % 3
+            if slot < 2:
+                actor.inventory[f"throwable:{'frag' if slot == 0 else 'smoke'}"] = 1
             actor.weapon.reserve = 0
         new_campaign = campaign is None
         campaign = create_campaign(self.world) if new_campaign else campaign
@@ -161,6 +164,9 @@ class PlaySimulation:
             self.inventory.carried[NIGHT_KIT] = campaign.state.player_stock["night_gear"]
         self.throwables = Throwables(self.inventory.throwable_specs)
         self.world.geometry.smoke = self.throwables.smoke
+        self.ai.throwable_specs = self.throwables.specs
+        self.ai.throw_clear = lambda actor, target: self._trace_throw(
+            actor.position.floor, actor.xy, target) is None
         self.throwable_bursts = []
         self._throwable_effects = {"smoke": self._activate_smoke, "flash": self._activate_flash, "frag": self._activate_frag}
         for spec in self.throwables.specs.values():
@@ -768,6 +774,14 @@ class PlaySimulation:
             intent = intents.get(actor.id)
             if intent is not None:
                 brain = self.ai.brains[actor.id]
+                if intent.throwable_kind and actor.inventory.get(f"throwable:{intent.throwable_kind}", 0):
+                    key = f"throwable:{intent.throwable_kind}"
+                    self.throwables.launch(intent.throwable_kind, source=actor.id,
+                                           floor=actor.position.floor, origin=actor.xy,
+                                           target=intent.throwable_target, time=self.time, team=actor.team)
+                    actor.inventory[key] -= 1
+                    self.events.emit("enemy_throw", self.time, actor, throwable=intent.throwable_kind,
+                                     target=intent.throwable_target)
                 if intent.open_door and brain.motion.path:
                     door = self.world.open_for_ai(actor, brain.motion.path[0])
                     if door:

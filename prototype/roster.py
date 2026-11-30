@@ -117,6 +117,8 @@ class CampaignRoster:
                     reserve = actor.weapon.reserve
                 if reserve:
                     actor.inventory[f"ammo:{spec.ammo_type}"] = reserve
+                if index % 3 in {0, 1}:
+                    actor.inventory[f"throwable:{'frag' if index % 3 == 0 else 'smoke'}"] = 1
                 actor.weapon.reserve = 0
                 self.actors.append(actor)
                 members.append(actor)
