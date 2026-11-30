@@ -372,17 +372,30 @@ class SearchController:
 
     def watch_visible_space(self, actor, brain, cue, time):
         geometry = self.world.geometry
+        if brain.look.watch_cue == cue and time < brain.look.watch_at:
+            brain.look.point = brain.look.watch_point
+            brain.look.reason = ("보고 위치가 보임" if brain.look.watch_point == cue
+                                 else "열린 공간 경계" if brain.look.watch_point is not None
+                                 else "보이는 경계 지점 없음")
+            return
         if (math.dist(actor.xy, cue) > 0.05 and geometry.raycast(actor.xy, cue, category="sight") is None):
+            brain.look.watch_cue, brain.look.watch_point = cue, cue
+            brain.look.watch_at = time + .2
             brain.look.point, brain.look.reason = cue, "보고 위치가 보임"
             return
 
-        if (brain.look.watch_cue != cue or time >= brain.look.watch_at or (brain.look.watch_point is not None
-                and geometry.raycast(actor.xy, brain.look.watch_point, category="sight") is not None)):
+        if brain.look.watch_cue != cue or time >= brain.look.watch_at:
             nav = self.world.navigation
             x, y = actor.xy
             radius = SCAN_RANGE_M
             keys = nav.point_index.query(Rect(x - radius, y - radius, radius * 2, radius * 2))
             samples = {nav.nodes[key]: 1 for key in keys}
+            tactical = getattr(self.world, "tactical_search", None)
+            if tactical is not None:
+                samples.update({point: 3 for point in tactical.query(
+                    Rect(x - radius, y - radius, radius * 2, radius * 2))})
+            if brain.motion.path:
+                samples[brain.motion.path[0]] = 2
             area = self.world.indoor_search_area(actor.xy)
             if area is not None:
                 samples.update({point: 1 for point in area.points})

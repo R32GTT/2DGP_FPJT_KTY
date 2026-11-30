@@ -458,7 +458,7 @@ class PrototypeAITests(unittest.TestCase):
                     else:
                         self.assertNotIn(clue, brain.search.task.points)
 
-    def test_gunshot_stays_in_focus_while_route_bends_away(self):
+    def test_gunshot_behind_wall_keeps_visible_route_boundary_in_focus(self):
         simulation = PlaySimulation(DOOR_SCENE)
         guard = simulation.guards[0]
         simulation.player.hp = 0
@@ -472,8 +472,10 @@ class PrototypeAITests(unittest.TestCase):
 
         self.assertGreater(intent.direction[0], 0)
         self.assertNotEqual(brain.motion.path[0], cue)
-        self.assertEqual(brain.look.point, cue)
-        self.assertAlmostEqual(guard.facing, math.atan2(cue[1] - guard.xy[1], cue[0] - guard.xy[0]))
+        self.assertNotEqual(brain.look.point, cue)
+        self.assertIsNone(simulation.world.geometry.raycast(guard.xy, brain.look.point, category="sight"))
+        self.assertAlmostEqual(guard.facing, math.atan2(brain.look.point[1] - guard.xy[1],
+                                                       brain.look.point[0] - guard.xy[0]))
 
     def test_searchers_can_pass_an_occupied_door_in_opposite_directions(self):
         for start, opposite in ((6.2, 7.88), (6.8, 7.48)):

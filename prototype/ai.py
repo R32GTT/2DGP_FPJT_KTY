@@ -561,8 +561,7 @@ class EnemyAI:
                     if sweep is not None and (any(intent.direction) or brain.motion.door_wait):
                         self.search.look_at_indoor_samples(actor, brain, time, sweep)
                     if sweep is None or not brain.search.task.scan.walk_look_started:
-                        brain.look.point = cue.point
-                        brain.look.reason = "소리 방향 확인" if cue.kind == "sound" else "마지막 단서 방향 확인"
+                        self.search.watch_visible_space(actor, brain, cue.point, time)
                 rate = (config.INDOOR_TURN_RADIANS_PER_S if actor.state == "regroup" or brain.motion.yield_point is not None
                         or (actor.state == "search" and (brain.search.task.sweep is not None or brain.search.investigating_priority))
                         else config.SEARCH_TURN_RADIANS_PER_S)
