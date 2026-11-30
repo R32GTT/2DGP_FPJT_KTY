@@ -795,6 +795,8 @@ class PlaySimulation:
                                            floor=actor.position.floor, origin=actor.xy,
                                            target=intent.throwable_target, time=self.time, team=actor.team)
                     actor.inventory[key] -= 1
+                    if actor.inventory[key] == 0:
+                        del actor.inventory[key]
                     self.events.emit("enemy_throw", self.time, actor, throwable=intent.throwable_kind,
                                      target=intent.throwable_target)
                 if intent.open_door and brain.motion.path:

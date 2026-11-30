@@ -58,7 +58,7 @@ def actor_state(actor):
     return {**vars(actor), "position": asdict(actor.position), "loadout": weapons(actor.loadout)}
 
 
-def restore_actor(row, specs):
+def restore_actor(row, specs, throwable_specs):
     actor = Actor(**{**row, "armor_max": row.get("armor_max", max(row["armor"], 40 if row["team"] == "player" else 15)),
                      "position": Position(**row["position"]),
                      "loadout": restore_weapons(row["loadout"], specs),
@@ -76,11 +76,13 @@ def restore_actor(row, specs):
             or actor.lamp not in OPTICS_MODES or type(actor.night_vision) is not bool or type(actor.ir_laser) is not bool
             or actor.active_weapon and actor.active_weapon not in actor.loadout):
         raise ValueError("잘못된 현장 개체 상태")
+    valid_inventory = ({f"ammo:{key}" for key in AMMUNITION}
+                       | {f"throwable:{key}" for key in throwable_specs})
     if (not isinstance(actor.inventory, dict) or any(
-            key.removeprefix("ammo:") not in AMMUNITION or not key.startswith("ammo:")
-            or type(amount) is not int or amount <= 0
+            key not in valid_inventory or type(amount) is not int or amount < 0
             for key, amount in actor.inventory.items())):
-        raise ValueError("잘못된 병사 탄약 인벤토리")
+        raise ValueError("잘못된 병사 장비 인벤토리")
+    actor.inventory = {key: amount for key, amount in actor.inventory.items() if amount}
     return actor
 
 
@@ -140,12 +142,12 @@ def restore(play, row):
                 or not math.isfinite(until) or until <= play.time):
             raise ValueError("잘못된 지역 경보 상태")
         play.alarms[key] = RegionAlarm(position, until, report)
-    play.player = restore_actor(row["player"], play.specs)
+    play.player = restore_actor(row["player"], play.specs, play.throwables.specs)
     play.respawn_site_id = row.get("respawn_site_id")
     if play.respawn_site_id is not None and (play.respawn_target is None or play.respawn_site_id not in play.respawn_sites):
         raise ValueError("잘못된 안전가옥 복귀 지점")
     play.world.update_chunks(play.player.xy)
-    roster.actors[:] = [restore_actor(actor, play.specs) for actor in row["actors"]]
+    roster.actors[:] = [restore_actor(actor, play.specs, play.throwables.specs) for actor in row["actors"]]
     roster.by_id = {actor.id: actor for actor in roster.actors}
     if len(roster.by_id) != len(roster.actors) or set(row["brains"]) != set(roster.by_id):
         raise ValueError("중복 병사 또는 AI 상태 누락")
