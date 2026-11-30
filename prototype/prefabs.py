@@ -68,8 +68,6 @@ def generation_usable(definition):
         ids = [row["id"] for row in definition[kind]]
         if len(ids) != len(set(ids)):
             return False
-    _placed_lights(definition, Placement("validation", (0, 0)))
-    bake_tactics(definition)
     return True
 
 

@@ -11,10 +11,10 @@ from shapely.errors import GEOSException
 from shapely.prepared import prep
 
 from .geometry import Rect
-from .prefabs import Placement, generation_usable, load_catalog
+from .prefabs import Placement, expand_instances, generation_usable, load_catalog
 from .road_generation import build_basic_roads, build_roads, road_surface, validate_roads
 from .road_visuals import road_layers
-from .site_planning import IMPORTANCE, REGION_PROFILES, SITE_SIZES, LayoutUnavailable, plan_sites
+from .site_planning import IMPORTANCE, REGION_PROFILES, SITE_SIZES, plan_sites
 
 
 GENERATION_VERSION = 10
@@ -37,12 +37,18 @@ def _sample(field, x, y):
 
 
 def generation_catalog(prefab_versions):
-    available = load_catalog(Path(__file__).resolve().parent.parent, strict=False)
+    root = Path(__file__).resolve().parent.parent
+    available = load_catalog(root, strict=False)
     catalog = {}
     for path, definition in available.items():
         try:
             valid = definition["kind"] in SITE_SIZES and generation_usable(definition)
             if valid:
+                expand_instances({"layers": [], "colliders": [], "navigation": {},
+                                  "navigation_edges": [],
+                                  "prefab_instances": [{"id": "validation", "prefab": path,
+                                                        "version": definition["version"],
+                                                        "position": [0, 0]}]}, root)
                 catalog[path] = definition
             else:
                 warnings.warn(f"시설 프리팹 제외: {path}: 출입구 또는 내부 이동 연결 오류", stacklevel=2)
@@ -101,17 +107,27 @@ def generate_scene(seed=42, *, version=GENERATION_VERSION, region_size="small", 
         bounds, sites, _, gates, _ = plan_sites(seed, version, region_size, importance, entries=entries, basic=True)
         network = build_basic_roads(bounds, sites, gates)
     else:
-        for attempt in range(GENERATION_ATTEMPTS):
-            try:
-                bounds, sites, points, gates, stubs = plan_sites(seed, version, region_size, importance, attempt,
-                                                               catalog=catalog, entries=entries)
-                network = build_roads(bounds, sites, points, gates, stubs, 1 + vegetation * 3 + (1 - soil) * 0.5,
-                                      random.Random(f"roads:{version}:{seed}:{attempt}"))
-                validate_roads(network, sites, bounds, site_colliders(sites, catalog))
+        built = False
+        for candidates in (catalog, {}):
+            for attempt in range(GENERATION_ATTEMPTS):
+                try:
+                    bounds, sites, points, gates, stubs = plan_sites(seed, version, region_size, importance, attempt,
+                                                                   catalog=candidates, entries=entries)
+                    network = build_roads(bounds, sites, points, gates, stubs, 1 + vegetation * 3 + (1 - soil) * 0.5,
+                                          random.Random(f"roads:{version}:{seed}:{attempt}"))
+                    validate_roads(network, sites, bounds, site_colliders(sites, candidates))
+                    built = True
+                    break
+                except (ValueError, GEOSException):
+                    continue
+            if built:
                 break
-            except (ValueError, GEOSException) as error:
-                if attempt == GENERATION_ATTEMPTS - 1:
-                    raise LayoutUnavailable(f"지역 도로와 시설 배치 부족: {error}") from error
+        if not built:
+            warnings.warn("도로·시설 배치 복구: 기본 연결 맵 사용", stacklevel=2)
+            fallback_entries = [{"side": side, "offset": 0} for side in ("west", "east")]
+            bounds, sites, _, gates, _ = plan_sites(seed, version, region_size, importance,
+                                                    entries=fallback_entries, basic=True)
+            network = build_basic_roads(bounds, sites, gates)
     if detail:
         reserved = prep(union_all([road_surface(network).buffer(1.8)] +
                                   [box(x, y, x + w, y + h) for x, y, w, h in (site["reserved"] for site in sites)]))
