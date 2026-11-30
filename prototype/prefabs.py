@@ -60,6 +60,19 @@ def has_walkable_access(definition):
                  or any(clear((0, 0), nodes[key]) for key in visited)))
 
 
+def generation_usable(definition):
+    """배치 전에 새 프리팹의 확장·전술 베이크 입력을 검증한다."""
+    if not has_walkable_access(definition):
+        return False
+    for kind in ("layers", "colliders"):
+        ids = [row["id"] for row in definition[kind]]
+        if len(ids) != len(set(ids)):
+            return False
+    _placed_lights(definition, Placement("validation", (0, 0)))
+    bake_tactics(definition)
+    return True
+
+
 def rotate(point, turns):
     x, y = point
     return ((x, y), (-y, x), (-x, -y), (y, -x))[turns % 4]

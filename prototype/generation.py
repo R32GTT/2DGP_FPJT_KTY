@@ -11,7 +11,7 @@ from shapely.errors import GEOSException
 from shapely.prepared import prep
 
 from .geometry import Rect
-from .prefabs import Placement, has_walkable_access, load_catalog
+from .prefabs import Placement, generation_usable, load_catalog
 from .road_generation import build_basic_roads, build_roads, road_surface, validate_roads
 from .road_visuals import road_layers
 from .site_planning import IMPORTANCE, REGION_PROFILES, SITE_SIZES, LayoutUnavailable, plan_sites
@@ -41,7 +41,7 @@ def generation_catalog(prefab_versions):
     catalog = {}
     for path, definition in available.items():
         try:
-            valid = definition["kind"] in SITE_SIZES and has_walkable_access(definition)
+            valid = definition["kind"] in SITE_SIZES and generation_usable(definition)
             if valid:
                 catalog[path] = definition
             else:
