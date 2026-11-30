@@ -9,10 +9,10 @@ class CoverFinder:
     def __init__(self, world):
         self.world = world
 
-    def choose(self, actor, threat, occupied=()):
+    def choose(self, actor, threat, occupied=(), *, radius=8):
         x, y = actor.xy
         offset = 0.4
-        bounds = Rect(x - 8, y - 8, 16, 16).expanded(offset)
+        bounds = Rect(x - radius, y - radius, radius * 2, radius * 2).expanded(offset)
         nearby = list(self.world.tactical_cover.query(bounds)) if hasattr(self.world, "tactical_cover") else []
         for collider in self.world.geometry.index.query(bounds):
             if collider.kind == "door" or "bullet" not in collider.blocks:
@@ -23,7 +23,7 @@ class CoverFinder:
                            (rect.x + rect.w / 2, rect.y - offset),
                            (rect.x + rect.w / 2, rect.bottom + offset)))
         for point in sorted(nearby, key=lambda point: math.dist(actor.xy, point)):
-            if math.dist(actor.xy, point) >= 8:
+            if math.dist(actor.xy, point) >= radius:
                 continue
             if any(math.dist(point, other) < 0.7 for other in occupied):
                 continue

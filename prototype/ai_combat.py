@@ -44,13 +44,14 @@ class CombatController:
         combat.action_until = time + (math.dist(actor.xy, goal) / actor.speed + 0.5 if goal is not None else 0.5)
         combat.blocked_fire_at = None
 
-    def record_shot(self, actor, time):
+    def record_shot(self, actor, time, *, return_fire=False):
         combat = self.brains[actor.id].combat
         combat.blocked_fire_at = None
         burst_size = 2 if combat.suppression >= 0.3 or combat.action == "peek" else 4
         combat.burst = (combat.burst + 1) % burst_size
         delay = 0.20 if combat.burst else 0.58
-        combat.fire_at = time + delay * (1 + combat.suppression * 2)
+        pressure_delay = config.RETURN_FIRE_SUPPRESSION_DELAY if return_fire else 2.0
+        combat.fire_at = time + delay * (1 + combat.suppression * pressure_delay)
 
     def cover_exposed(self, brain, threat):
         combat = brain.combat
@@ -95,7 +96,9 @@ class CombatController:
                         and ally.combat.action_goal is not None and other.state == "retreat"]
             if rejected is not None:
                 occupied.append(rejected)
-            cover = self.cover_finder.choose(actor, threat, occupied)
+            cover = self.cover_finder.choose(
+                actor, threat, occupied,
+                radius=config.PRESSURED_COVER_RADIUS_M if combat.suppression >= .55 else 8)
             if cover is not None:
                 combat.action, combat.action_goal = "cover", cover
                 combat.cover_threat = threat
@@ -162,6 +165,7 @@ class CombatController:
 
     def peek(self, actor, brain, threat, time):
         combat = brain.combat
+        reactive = combat.return_fire_point is not None and time < combat.return_fire_until
         if threat is not None and combat.action in {"cover", "peek", "peek_return"} and self.cover_exposed(brain, threat):
             combat.peek_home = None
             combat.action = "cover"
@@ -170,7 +174,8 @@ class CombatController:
             if combat.action == "peek" and brain.visible and not combat.peek_contact:
                 combat.peek_contact = True
                 combat.action_until = max(combat.action_until, max(combat.fire_at, time) + 0.2)
-            if combat.action == "peek" and (time >= combat.action_until or combat.suppression >= 0.55
+            if combat.action == "peek" and (time >= combat.action_until
+                                          or (combat.suppression >= 0.55 and not reactive)
                                           or actor.hp < 20
                                           or actor.weapon is None or not actor.weapon.chambered
                                           or (brain.motion.goal == combat.action_goal and brain.motion.route_failed)):
@@ -187,7 +192,7 @@ class CombatController:
         weapon = actor.weapon
         if (threat is None or combat.action != "cover" or combat.action_goal is None
                 or math.dist(actor.xy, combat.action_goal) > 0.3 or time < combat.peek_at
-                or combat.suppression >= config.PEEK_SUPPRESSION_LIMIT or actor.hp < 20
+                or (combat.suppression >= config.PEEK_SUPPRESSION_LIMIT and not reactive) or actor.hp < 20
                 or weapon is None or not weapon.chambered or weapon.reloading):
             return False
         point = self.cover_finder.peek(actor, threat)
@@ -196,7 +201,7 @@ class CombatController:
         combat.peek_home = combat.action_goal
         combat.peek_contact = brain.visible
         combat.peek_departed = False
-        combat.action, combat.action_goal, combat.action_until = "peek", point, time + 1.65
+        combat.action, combat.action_goal, combat.action_until = "peek", point, time + (0.9 if reactive else 1.65)
         return True
 
     def continue_cover(self, actor, brain, actors, threat, time):

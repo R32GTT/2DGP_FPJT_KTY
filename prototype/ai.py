@@ -70,7 +70,9 @@ class EnemyAI:
                 known_at = max(
                     memory.seen_at if brain.contact_at is not None else -math.inf,
                     memory.reported_at if memory.reported is not None and memory.report_source else -math.inf)
-                engaged_before = memory.visible or event.time - known_at <= config.RETURN_FIRE_CONTACT_AGE_S
+                engaged_before = (memory.visible or event.time - known_at <= config.RETURN_FIRE_CONTACT_AGE_S
+                                  or (combat.return_fire_point is not None
+                                      and event.time <= combat.return_fire_until + .3))
                 strength = event.data["strength"] * min(1.5, event.data["caliber"] / 18)
                 combat.suppression = min(1.0, combat.suppression + strength)
                 combat.pressure_at = event.time
@@ -79,11 +81,20 @@ class EnemyAI:
                 origin = event.position
                 combat.incoming = (origin[0] + math.cos(bearing) * distance, origin[1] + math.sin(bearing) * distance)
                 combat.incoming_at = event.time
-                if engaged_before and event.time >= combat.return_fire_retry_at:
-                    combat.return_fire_point = combat.incoming
+                if engaged_before:
+                    direction_changed = (abs(math.remainder(bearing - combat.return_fire_bearing, math.tau))
+                                         >= config.RETURN_FIRE_DIRECTION_CHANGE_RAD)
+                    fresh_stream = event.time > combat.return_fire_until + .3
+                    if (combat.return_fire_point is None or
+                            event.time >= combat.return_fire_reanchor_at
+                            and (direction_changed or fresh_stream
+                                 or math.dist(origin, combat.return_fire_point) < 2)):
+                        combat.return_fire_point = combat.incoming
+                        combat.return_fire_bearing = bearing
+                        combat.return_fire_anchor_at = event.time
+                        combat.return_fire_reanchor_at = event.time + config.RETURN_FIRE_REANCHOR_S
+                        combat.return_fire_check_at = event.time
                     combat.return_fire_until = event.time + config.RETURN_FIRE_WINDOW_S
-                    combat.return_fire_retry_at = event.time + config.RETURN_FIRE_RETRY_S
-                    combat.return_fire_check_at = event.time
                 brain.sense_at = min(brain.sense_at, event.time)
                 if event.data["hit"] or event.data["close"]:
                     combat.combat_alert_until = event.time + config.COMBAT_ALERT_SECONDS
@@ -212,8 +223,13 @@ class EnemyAI:
                 if situation.old_state not in {"combat", "retreat"} or brain.search.task.target is not None:
                     self.search.interrupt_search(actor, brain)
             elif situation.confirmed or (situation.investigating and memory.gunshot_origin is not None):
-                self.search.update_priority_cue(actor, brain, situation.tracking and brain.combat.peek_home is None,
-                                          situation.investigating, situation.incoming if situation.confirmed else None, time)
+                reactive = (brain.combat.return_fire_point is not None
+                            and time < brain.combat.return_fire_until)
+                incoming = brain.combat.return_fire_point if reactive else situation.incoming
+                self.search.update_priority_cue(
+                    actor, brain, situation.tracking and brain.combat.peek_home is None,
+                    situation.investigating, incoming if situation.confirmed else None, time,
+                    incoming_at=brain.combat.return_fire_anchor_at if reactive else None)
             else:
                 brain.search.priority_cue = None
         elif memory.exposed or memory.recognition or memory.suspicion:
@@ -347,10 +363,13 @@ class EnemyAI:
 
     def _act_peek(self, actor, brain, actors, intent, situation, time):
         memory = brain.memory
-        if not (brain.combat.peek_home is not None and self.combat.peek(actor, brain, memory.last_seen, time)):
+        combat = brain.combat
+        threat = (combat.return_fire_point if combat.return_fire_point is not None
+                  and time < combat.return_fire_until else memory.last_seen)
+        if not (combat.peek_home is not None and self.combat.peek(actor, brain, threat, time)):
             return None
         actor.state = "retreat"
-        return ActionPlan(brain.combat.action_goal, memory.last_seen or brain.combat.cover_threat)
+        return ActionPlan(combat.action_goal, threat or combat.cover_threat)
 
     def _act_tactical(self, actor, brain, actors, intent, situation, time):
         mode, target = brain.tactical_mode, brain.tactical_goal
@@ -413,17 +432,20 @@ class EnemyAI:
         if situation.light and (point is None or memory.light_at > contact_at):
             point, contact_at = memory.light_origin, memory.light_at
         point = point if point is not None else situation.incoming or combat.incoming
+        defensive_threat = (combat.return_fire_point
+                            if combat.return_fire_point is not None and time < combat.return_fire_until
+                            else point)
         sound_only = situation.investigating and point == memory.last_sound and memory.last_sound is not None
         actor.state = "search" if priority or situation.confirmed else "alert"
         cover_context = combat.peek_home is not None or (combat.action == "cover" and (priority or situation.old_state == "retreat"))
-        if cover_context and self.combat.continue_cover(actor, brain, actors, point, time):
+        if cover_context and self.combat.continue_cover(actor, brain, actors, defensive_threat, time):
             actor.state = "retreat"
-            return ActionPlan(combat.action_goal, point)
+            return ActionPlan(combat.action_goal, defensive_threat)
         if combat.suppression >= 0.55 or (priority and situation.urgent):
             search.task.cue = None
-            self.combat.choose(actor, brain, actors, point, time)
+            self.combat.choose(actor, brain, actors, defensive_threat, time)
             actor.state = "retreat"
-            return ActionPlan(combat.action_goal, point)
+            return ActionPlan(combat.action_goal, defensive_threat)
         holding = not priority and situation.confirmed and not situation.investigating and (
             time < search.next_sweep_at)
         if holding:
@@ -712,6 +734,7 @@ class EnemyAI:
                         brain.combat.return_fire_check_at = time + config.RETURN_FIRE_ALLY_RETRY_S
                     continue
                 intents[actor.id].suppress_fire = True
+                intents[actor.id].return_fire = reactive
                 issued += 1
 
     def _report_predictions(self, actors, time):

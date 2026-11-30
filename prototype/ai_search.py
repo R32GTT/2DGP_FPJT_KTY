@@ -71,7 +71,7 @@ class SearchController:
         brain.motion.plan_at = 0.0
         brain.motion.blocked_by = brain.motion.door_wait = ""
 
-    def update_priority_cue(self, actor, brain, tracking, investigating, incoming, time):
+    def update_priority_cue(self, actor, brain, tracking, investigating, incoming, time, *, incoming_at=None):
         memory = brain.memory
         previous = brain.search.priority_cue
         if previous is not None and previous.kind == "seen" and memory.reported_at > previous.at:
@@ -84,8 +84,9 @@ class SearchController:
         if memory.reported is not None and memory.reported_at > (cue.at if cue else latest):
             cue = SearchCue("reported", memory.reported, memory.reported_at)
         recent_gunshot = memory.gunshot_origin is not None and brain.combat.incoming_at <= memory.sound_heard_at + 0.25
-        if incoming is not None and not recent_gunshot and brain.combat.incoming_at > (cue.at if cue else latest):
-            cue = SearchCue("impact", incoming, brain.combat.incoming_at)
+        impact_at = brain.combat.incoming_at if incoming_at is None else incoming_at
+        if incoming is not None and not recent_gunshot and impact_at > (cue.at if cue else latest):
+            cue = SearchCue("impact", incoming, impact_at)
         if investigating and memory.last_sound is not None and memory.sound_at > latest and (
                 cue is None or memory.sound_at >= cue.at):
             cue = SearchCue("sound", memory.last_sound, memory.sound_at)

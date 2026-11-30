@@ -113,8 +113,10 @@ class CombatState:
     incoming: tuple | None = None
     incoming_at: float = -1000.0
     return_fire_point: tuple | None = None
+    return_fire_bearing: float = 0.0
+    return_fire_anchor_at: float = -1000.0
     return_fire_until: float = 0.0
-    return_fire_retry_at: float = 0.0
+    return_fire_reanchor_at: float = 0.0
     return_fire_check_at: float = 0.0
     combat_alert_until: float = 0.0
     formation: tuple | None = None
@@ -246,7 +248,8 @@ class Brain:
         self.search.priority_cue = None
         self.combat.peek_home = self.combat.incoming = self.combat.formation = self.search.reported_check = None
         self.combat.return_fire_point = None
-        self.combat.return_fire_until = self.combat.return_fire_retry_at = self.combat.return_fire_check_at = 0.0
+        self.combat.return_fire_bearing, self.combat.return_fire_anchor_at = 0.0, -1000.0
+        self.combat.return_fire_until = self.combat.return_fire_reanchor_at = self.combat.return_fire_check_at = 0.0
 
 
 @dataclass
@@ -254,6 +257,7 @@ class Intent:
     direction: tuple = (0, 0)
     fire: bool = False
     suppress_fire: bool = False
+    return_fire: bool = False
     throwable_kind: str = ""
     throwable_target: tuple | None = None
     retreat_fire: bool = False

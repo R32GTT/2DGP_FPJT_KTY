@@ -175,14 +175,39 @@ class PrototypeAITests(unittest.TestCase):
         self.assertNotEqual(brain.combat.return_fire_point, simulation.player.xy)
         first_point, first_until = brain.combat.return_fire_point, brain.combat.return_fire_until
         pressure(2.5, math.pi / 2)
-        self.assertEqual((brain.combat.return_fire_point, brain.combat.return_fire_until),
-                         (first_point, first_until))
+        self.assertEqual(brain.combat.return_fire_point, first_point)
+        self.assertGreater(brain.combat.return_fire_until, first_until)
 
         simulation.world.geometry.add(Collider("return_fire_wall", Rect(-13, -66, 1, 2)))
         self.assertFalse(ai.update([guard], simulation.player, 2.6)[guard.id].suppress_fire)
         simulation.world.geometry.remove("return_fire_wall")
-        brain.memory.last_seen = None
-        self.assertFalse(ai.update([guard], simulation.player, first_until + .1)[guard.id].suppress_fire)
+        brain.memory.seen_at = -1000
+        self.assertFalse(ai.update([guard], simulation.player,
+                                   brain.combat.return_fire_until + .1)[guard.id].suppress_fire)
+
+    def test_continuous_pressure_keeps_short_return_fire_and_cover_peeks_active(self):
+        simulation, (guard,) = field_approach(1)
+        simulation.player.position = Position(5, -65)
+        simulation.player.hp = 10000
+        establish_contact(simulation.ai, [guard], simulation.player)
+        brain = simulation.ai.brains[guard.id]
+        brain.memory.visible = False
+        simulation.ai.vision_reach = lambda *_: .1
+        guard.inventory["throwable:frag"] = guard.inventory["throwable:smoke"] = 0
+
+        for frame in range(600):
+            if frame % 15 == 0:
+                simulation.events.emit("pressure", simulation.time, guard, strength=.25,
+                                       caliber=25, incoming=0, hit=False, close=True)
+            simulation.step()
+
+        shots = [event.time for event in simulation.events.history
+                 if event.kind == "weapon_fired" and event.source == guard.id]
+        actions = [row["to"][1] for row in simulation.ai.trace if row["actor"] == guard.id]
+        self.assertGreaterEqual(sum(time >= 6 for time in shots), 2)
+        self.assertIn("cover", actions)
+        self.assertIn("peek", actions)
+        self.assertIn("peek_return", actions)
 
     def test_sight_and_hitscan_only_consider_actors_on_the_same_floor(self):
         world = SimpleNamespace(geometry=SpatialIndex())

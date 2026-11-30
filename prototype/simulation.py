@@ -822,7 +822,7 @@ class PlaySimulation:
                     self.ai.brains[actor.id].combat.fire_at = self.time + 0.7 * (1 + pressure * 2)
             elif intent.suppress_fire:
                 if self.combat.fire(actor, self.world, self.time):
-                    self.ai.combat.record_shot(actor, self.time)
+                    self.ai.combat.record_shot(actor, self.time, return_fire=intent.return_fire)
             elif intent.fire:
                 brain = self.ai.brains[actor.id]
                 if (self.ai.near_count >= 64 and self.time < brain.combat.blocked_check_at
