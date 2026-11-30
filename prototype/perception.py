@@ -26,6 +26,10 @@ class Knowledge:
     sound_heard_at: float = -1000.0
     gunshot_origin: tuple | None = None
     sound_priority: float = 0.0
+    sound_kind: str = ""
+    light_origin: tuple | None = None
+    light_at: float = -1000.0
+    light_kind: str = ""
     suspicion: float = 0.0
     reported: tuple | None = None
     reported_at: float = -1000.0
@@ -111,15 +115,17 @@ def _estimate_sound(position, distance, navigation):
     return None
 
 
-def hear(actor, memory, event, navigation, *, checked_sound_at):
+def hear(actor, memory, event, navigation, *, checked_sound_at, transmission=1.0):
     if (event.kind != "noise" or event.data.get("team") == actor.team
             or event.data.get("floor", actor.position.floor) != actor.position.floor):
         return
     distance = math.dist(actor.xy, event.position)
-    radius = event.data["radius"]
+    radius = event.data["radius"] * (0.5 + 0.5 * transmission)
     if radius <= 0 or distance > radius:
         return "out_of_range"
-    priority = event.data.get("strength", 0.4) * (1 - distance / radius * 0.4)
+    priority = event.data.get("strength", 0.4) * transmission * (1 - distance / radius * 0.4)
+    if priority <= 0:
+        return "out_of_range"
     gunshot = event.data.get("reason") == "gunshot"
     suppressed = gunshot and event.data.get("suppressed", False)
     if suppressed and memory.suspicion < NOTICE_THRESHOLD:
@@ -136,6 +142,12 @@ def hear(actor, memory, event, navigation, *, checked_sound_at):
         reach = max(1.5, round(distance / 3) * 3)
         origin = actor.xy[0] + math.cos(bearing) * reach, actor.xy[1] + math.sin(bearing) * reach
     recent_gunshot = memory.gunshot_origin is not None and event.time - memory.sound_heard_at < SOUND_MEMORY_SECONDS
+    reason = event.data.get("reason", "")
+    if (reason == "footstep" and memory.sound_kind == reason and memory.last_sound is not None
+            and event.time - memory.sound_at < 2 and math.dist(origin, memory.last_sound) < 2
+            and priority <= memory.sound_priority * 1.15):
+        memory.sound_heard_at = event.time
+        return "same_area"
     if recent_gunshot:
         if not gunshot and memory.sound_at > checked_sound_at and priority < memory.sound_priority:
             return "lower_priority"
@@ -159,5 +171,6 @@ def hear(actor, memory, event, navigation, *, checked_sound_at):
     memory.last_sound = point
     memory.sound_at = memory.sound_heard_at = event.time
     memory.sound_priority = priority
+    memory.sound_kind = reason
     memory.gunshot_origin = origin if gunshot else None
     return "new"

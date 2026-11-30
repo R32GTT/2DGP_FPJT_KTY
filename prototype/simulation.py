@@ -24,6 +24,7 @@ from .geometry import Rect
 from .inventory import AMMUNITION, C4, MULTITOOL, NIGHT_KIT, PICKUP_REACH, FieldInventory, weapon_slots
 from .intelligence import refresh_intelligence_view
 from .lighting import Light, OPTICS_MODES, actor_optics, beam_end, incident_light, sky_at
+from .perception import SIGHT_RANGE
 from .roster import CampaignRoster
 from .supply_uses import AMMO_USES
 from .supply_stacks import build_stacks, nearby_stack
@@ -130,6 +131,8 @@ class PlaySimulation:
         self.ai = EnemyAI(self.world, self.guard_records, [row["patrol"] for row in guard_rows],
                           can_radio=self._can_radio, report_contact=self._report_contact, emit=self.events.emit,
                           light_at=self._light_at)
+        self.ai.vision_reach = self._vision_reach
+        self.ai.light_source = self._light_source
         weapon_roles = {role: spec for spec in self.specs.values() for role in spec.issue_roles}
         self.presence = (CampaignPresence(self.world, self.campaign, self.roster, self.ai, weapon_roles)
                          if self.world.data.get("generation") else None)
@@ -509,7 +512,10 @@ class PlaySimulation:
 
     @property
     def sky(self):
-        return sky_at(self.lighting_time)
+        lighting_time = self.lighting_time
+        if getattr(self, "_sky_time", None) != lighting_time:
+            self._sky_time, self._sky_value = lighting_time, sky_at(lighting_time)
+        return self._sky_value
 
     def light_sources(self, sky, floor, *, infrared=False):
         if floor == 0:
@@ -558,6 +564,26 @@ class PlaySimulation:
         # 근접한 위협은 어둠에서도 조금씩 식별할 수 있다.
         close = 0.46 if math.dist(observer.xy, (position.x, position.y)) <= 2 else 0.0
         return min(1.2, max(0.10, close, visible))
+
+    def _vision_reach(self, observer, position):
+        base = self.ai.sight_reach(observer) if self.ai.sight_reach else SIGHT_RANGE
+        light = self._light_at(observer, position)
+        factor = min(1.15, max(0.35, 0.30 + 0.70 * light))
+        if actor_optics(observer, self.sky)[1]:
+            factor = max(factor, 0.68)
+        brain = self.ai.brains.get(observer.id)
+        if brain is not None and brain.memory.exposed and self.time - brain.memory.seen_at < 0.75:
+            factor = max(factor, 1.0)
+        return max(2.5, base * factor)
+
+    def _light_source(self, observer, player):
+        sky = self.sky
+        lamp = actor_optics(player, sky)[0]
+        if lamp == "white" and sky.daylight < 0.65:
+            return "white", 24.0
+        if lamp == "infrared" and sky.infrared > 0.35 and actor_optics(observer, sky)[1]:
+            return "infrared", 22.0
+        return None
 
     def toggle_optics(self, action):
         player = self.player

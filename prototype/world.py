@@ -222,6 +222,10 @@ class World:
                     nearby.append((distance, area.id, area))
         return min(nearby, key=lambda row: row[:2])[2] if nearby else None
 
+    def is_indoors(self, point):
+        view = Rect(point[0] - .001, point[1] - .001, .002, .002)
+        return any(rect.segment_entry(point, point) is not None for rect in self.light_roofs.query(view))
+
     def visible_layers(self, rect):
         return sorted(self.layer_index.query(rect), key=lambda layer: layer.order)
 

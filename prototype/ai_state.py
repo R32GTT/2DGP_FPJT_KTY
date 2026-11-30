@@ -244,10 +244,14 @@ class Situation:
 
     def __init__(self, actor, brain, player, time):
         memory, search, combat = brain.memory, brain.search, brain.combat
+        self.light = (memory.light_origin is not None and time - memory.light_at < SOUND_MEMORY_SECONDS
+                      and (search.priority_cue is None or search.priority_cue.kind != "light"
+                           or search.priority_cue.at < memory.light_at
+                           or not search.priority_checked))
         self.investigating = (memory.last_sound is not None and memory.sound_at > search.checked_sound_at
             and (search.failed_clue is None or search.failed_clue.cue != SearchCue("sound", memory.last_sound, memory.sound_at))
             and (search.task.sound_cue is not None or time - memory.sound_heard_at < SOUND_MEMORY_SECONDS)
-            and (memory.suspicion >= 0.3 or actor.state in {"alert", "search", "regroup"}))
+            and (memory.suspicion >= 0.3 or actor.state in {"alert", "search", "regroup"})) or self.light
         self.confirmed = time < combat.combat_alert_until
         self.incoming = combat.incoming if time - combat.incoming_at < (12 if self.confirmed else 4) else None
         self.tracking = self.confirmed and memory.last_seen is not None

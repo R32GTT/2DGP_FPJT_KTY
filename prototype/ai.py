@@ -28,6 +28,8 @@ class EnemyAI:
         self.can_radio = can_radio
         self.report_contact, self.emit = report_contact, emit
         self.light_at = light_at
+        self.vision_reach = None
+        self.light_source = None
         self.resupply = None
         self.sight_reach = None
         self.exits = {point for key, point in world.navigation.nodes.items() if key.endswith("/outside")}
@@ -65,13 +67,32 @@ class EnemyAI:
                     brain.combat.combat_alert_until = event.time + config.COMBAT_ALERT_SECONDS
         if not noises:
             return
+        indoors = getattr(self.world, "is_indoors", None)
+        source_indoors = {id(event): indoors(event.position) for event in noises} if indoors else {}
         for actor in actors:
             if actor.hp <= 0:
                 continue
             brain = self.brains[actor.id]
+            listener_indoors = None
             for event in noises:
+                if (event.data.get("team") == actor.team
+                        or event.data.get("floor", actor.position.floor) != actor.position.floor
+                        or math.dist(actor.xy, event.position) > event.data["radius"]):
+                    continue
+                transmission = 1.0
+                if indoors and listener_indoors is None:
+                    listener_indoors = indoors(actor.xy)
+                if indoors and source_indoors[id(event)] != listener_indoors:
+                    reason = event.data.get("reason")
+                    if reason == "gunshot" and not event.data.get("suppressed"):
+                        transmission = 0.55
+                    elif reason == "explosion":
+                        transmission = 0.7
+                    else:
+                        continue
                 result = hear(actor, brain.memory, event, self.world.navigation,
-                              checked_sound_at=brain.search.checked_sound_at)
+                              checked_sound_at=brain.search.checked_sound_at,
+                              transmission=transmission)
                 if result is not None and event.data.get("reason") == "gunshot":
                     brain.search.sound_response = result
                     brain.search.sound_response_at = event.time
@@ -114,7 +135,8 @@ class EnemyAI:
         for key, patrol in patrols.items():
             self.brains[key] = Brain(patrol)
 
-    def _sense_actor(self, actor, brain, player, time, previous_facing, player_motion, *, clear_sight=None, reach=None):
+    def _sense_actor(self, actor, brain, player, time, previous_facing, player_motion, *,
+                     clear_sight=None, reach=None, source=None):
         memory = brain.memory
         brain.look.point, brain.look.reason, brain.look.sample = None, "", None
         self.search.refresh_failure(actor, brain)
@@ -127,7 +149,8 @@ class EnemyAI:
             if time >= brain.sense_at:
                 was_visible = memory.visible
                 last_seen_at = memory.seen_at
-                reach = reach if reach is not None else self.sight_reach(actor) if self.sight_reach else SIGHT_RANGE
+                reach = reach if reach is not None else self.vision_reach(actor, player.position) if self.vision_reach else (
+                    self.sight_reach(actor) if self.sight_reach else SIGHT_RANGE)
                 sample = sight_sample(actor, player, self.world.geometry, memory, time=time, reach=reach,
                                       clear=clear_sight)
                 # 순찰 방향에서 먼저 확인하고, 발견하지 못했을 때 소리 쪽도 살핀다.
@@ -139,6 +162,14 @@ class EnemyAI:
                     sample = sight_sample(actor, player, self.world.geometry, memory, time=time, reach=reach,
                                           clear=clear_sight)
                 light = self.light_at(actor, player.position) if sample is not None and self.light_at else 1.0
+                if source is not None and not memory.visible and sight_sample(
+                        actor, player, self.world.geometry, memory, time=time, reach=source[1],
+                        clear=clear_sight) is not None:
+                    origin = tuple(round(axis / 2) * 2 for axis in player.xy)
+                    if (memory.light_origin != origin or memory.light_kind != source[0]
+                            or time - memory.light_at >= SOUND_MEMORY_SECONDS):
+                        memory.light_origin, memory.light_at, memory.light_kind = origin, time, source[0]
+                        memory.suspicion = max(memory.suspicion, 0.4)
                 update_vision(player, memory, time, sample,
                               alert=situation.investigating or situation.confirmed or memory.suspicion >= 0.3,
                               reacquire=situation.confirmed and (memory.last_seen is not None or fresh_incoming),
@@ -324,10 +355,13 @@ class EnemyAI:
         if cue is not None and (priority or (search.priority_checked and cue.kind != "seen"
                 and cue.at >= contact_at and time - cue.at < SOUND_MEMORY_SECONDS)):
             point, contact_at = cue.point, cue.at
-        elif situation.investigating and (point is None or memory.sound_at > contact_at + 0.5):
+        elif situation.investigating and memory.last_sound is not None and (
+                point is None or memory.sound_at > contact_at + 0.5):
             point = memory.last_sound
+        if situation.light and (point is None or memory.light_at > contact_at):
+            point, contact_at = memory.light_origin, memory.light_at
         point = point if point is not None else situation.incoming or combat.incoming
-        sound_only = situation.investigating and point == memory.last_sound
+        sound_only = situation.investigating and point == memory.last_sound and memory.last_sound is not None
         actor.state = "search" if priority or situation.confirmed else "alert"
         cover_context = combat.peek_home is not None or (combat.action == "cover" and (priority or situation.old_state == "retreat"))
         if cover_context and self.combat.continue_cover(actor, brain, actors, point, time):
@@ -521,22 +555,26 @@ class EnemyAI:
         previous_facing = {actor.id: actor.facing for actor in actors}
         px, py = player.xy
         ordered = sorted(actors, key=lambda actor: (actor.position.x - px) ** 2 + (actor.position.y - py) ** 2)
-        candidates, reaches = [], {}
+        candidates, reaches, sources = [], {}, {}
         if player.hp > 0:
             for actor in ordered:
                 brain = self.brains[actor.id]
                 if (actor.hp <= 0 or actor.position.floor != player.position.floor
                         or time < brain.sense_at or time < actor.blinded_until):
                     continue
-                reach = self.sight_reach(actor) if self.sight_reach else SIGHT_RANGE
+                reach = (self.vision_reach(actor, player.position) if self.vision_reach else
+                         self.sight_reach(actor) if self.sight_reach else SIGHT_RANGE)
                 reaches[actor.id] = reach
+                source = self.light_source(actor, player) if self.light_source else None
                 margin = SIGHT_RETENTION_MARGIN if brain.memory.exposed or brain.memory.visible else 0
                 dx, dy = px - actor.position.x, py - actor.position.y
                 distance_squared = dx * dx + dy * dy
                 facing_dot = dx * math.cos(actor.facing) + dy * math.sin(actor.facing)
-                if (distance_squared <= (reach + margin) ** 2
+                if (distance_squared <= (max(reach + margin, source[1] if source else 0)) ** 2
                         and facing_dot >= 0 and facing_dot * facing_dot >= distance_squared * 0.25):
                     candidates.append(actor)
+                    if source is not None and distance_squared <= source[1] ** 2:
+                        sources[actor.id] = source
         sight = (dict(zip((actor.id for actor in candidates),
                           self.world.geometry.sight_flags((px, py), [actor.xy for actor in candidates],
                                                           floor=player.position.floor)))
@@ -546,7 +584,8 @@ class EnemyAI:
                 continue
             brain, intent = self.brains[actor.id], Intent()
             situation = self._sense_actor(actor, brain, player, time, previous_facing, player_motion,
-                                          clear_sight=sight.get(actor.id), reach=reaches.get(actor.id))
+                                          clear_sight=sight.get(actor.id), reach=reaches.get(actor.id),
+                                          source=sources.get(actor.id))
             if situation.distant:
                 if time < brain.far_at:
                     continue

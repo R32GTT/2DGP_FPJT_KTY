@@ -20,7 +20,8 @@ class EventBus:
         self.counts = Counter()
 
     def emit(self, kind, time, actor, **data):
-        return self.emit_at(kind, time, actor.id, actor.xy, {"team": actor.team, **data})
+        return self.emit_at(kind, time, actor.id, actor.xy,
+                            {"team": actor.team, "floor": actor.position.floor, **data})
 
     def emit_at(self, kind, time, source, position, data):
         event = GameEvent(kind, time, source, position, data)

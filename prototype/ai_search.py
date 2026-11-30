@@ -86,8 +86,12 @@ class SearchController:
         recent_gunshot = memory.gunshot_origin is not None and brain.combat.incoming_at <= memory.sound_heard_at + 0.25
         if incoming is not None and not recent_gunshot and brain.combat.incoming_at > (cue.at if cue else latest):
             cue = SearchCue("impact", incoming, brain.combat.incoming_at)
-        if investigating and memory.sound_at > latest and (cue is None or memory.sound_at >= cue.at):
+        if investigating and memory.last_sound is not None and memory.sound_at > latest and (
+                cue is None or memory.sound_at >= cue.at):
             cue = SearchCue("sound", memory.last_sound, memory.sound_at)
+        if investigating and memory.light_origin is not None and memory.light_at > latest and (
+                cue is None or memory.light_at >= cue.at):
+            cue = SearchCue("light", memory.light_origin, memory.light_at)
         if cue is not None:
             # 실내를 확인하는 중에는 약한 실외 소리를 후속 단서로 남긴다.
             # 수색이 끝나면 같은 최신 단서를 다음 틱에 다시 평가한다.
