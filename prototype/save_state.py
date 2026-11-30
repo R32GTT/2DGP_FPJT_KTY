@@ -134,10 +134,12 @@ def restore(play, row):
     refresh_intelligence_view(play)
     for key, saved in row.get("alarms", {}).items():
         position, until = tuple(saved["position"]), saved["until"]
+        report = tuple(saved["report"]) if saved.get("report") is not None else None
         if (key not in state.regions or len(position) != 2 or not all(map(math.isfinite, position))
+                or report is not None and (len(report) != 2 or not all(map(math.isfinite, report)))
                 or not math.isfinite(until) or until <= play.time):
             raise ValueError("잘못된 지역 경보 상태")
-        play.alarms[key] = RegionAlarm(position, until)
+        play.alarms[key] = RegionAlarm(position, until, report)
     play.player = restore_actor(row["player"], play.specs)
     play.respawn_site_id = row.get("respawn_site_id")
     if play.respawn_site_id is not None and (play.respawn_target is None or play.respawn_site_id not in play.respawn_sites):

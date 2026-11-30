@@ -45,9 +45,11 @@ ALARM_NOTICE_RANGE = 100.0
 class RegionAlarm:
     position: tuple[float, float]
     until: float
+    report: tuple[float, float] | None = None
 
     def near(self, point):
-        return math.dist(point, self.position) <= ALARM_NOTICE_RANGE
+        return (math.dist(point, self.position) <= ALARM_NOTICE_RANGE
+                or self.report is not None and math.dist(point, self.report) <= ALARM_NOTICE_RANGE)
 
 
 class PlaySimulation:
@@ -360,7 +362,7 @@ class PlaySimulation:
                             else "적이 목격 보고를 접수했습니다 · 지역 경보")
         else:
             position = previous.position
-        self.alarms[region] = RegionAlarm(position, seconds + ALARM_SECONDS)
+        self.alarms[region] = RegionAlarm(position, seconds + ALARM_SECONDS, tuple(point))
         if result and result[0] == "ordered":
             self.message = "목격 보고 전달 · 다른 지역에서 지원 병력 출발 준비"
             self.events.emit("support_ordered", seconds, actor, operation_id=result[1], report=point)
@@ -391,7 +393,7 @@ class PlaySimulation:
         region = self.campaign.simulation.state.facilities[facility_id].region_id
         previous = self.alarms.get(region)
         until = max(previous.until if previous else 0, self.time + ALARM_SECONDS)
-        self.alarms[region] = RegionAlarm(tuple(point), until)
+        self.alarms[region] = RegionAlarm(tuple(point), until, tuple(point))
         self.events.emit_at("alarm_started", self.time, self.player.id, tuple(point),
                             {"team": self.player.team, "region": region, "speaker": tuple(point)})
 

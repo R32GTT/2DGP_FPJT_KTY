@@ -406,11 +406,11 @@ class HUD:
                 pico.draw_rectangle(x - 33, y + 1, x - 33 + 66 * level, y + 4,
                                     *ACCENT, round(120 + 135 * level), filled=True)
 
-    def _draw_gameplay_alerts(self, simulation, camera, *, map_open, paused):
+    def _draw_region_alarm(self, simulation, camera, *, paused):
         if simulation.alarms:
             territory = simulation.world.territory_at(simulation.player.xy)
             alarm = simulation.alarms.get(territory)
-            if territory not in simulation.campaign.simulation.state.regions:
+            if alarm is None:
                 alarm = max((entry for entry in simulation.alarms.values()
                              if entry.near(simulation.player.xy)), key=lambda entry: entry.until, default=None)
             if alarm is not None and alarm.until > simulation.time:
@@ -418,6 +418,8 @@ class HUD:
                            ACCENT)
                 x = (camera.width - self.labels["region_alarm"].width) / 2
                 self.text("region_alarm", x, camera.height - (52 if paused else 27))
+
+    def _draw_gameplay_alerts(self, simulation, camera, *, map_open, paused):
         if map_open or simulation.player.hp > 0 or simulation.respawn_selecting:
             return
         if simulation.respawn_target is not None:
@@ -592,6 +594,7 @@ class HUD:
         if map_open:
             self._region_map(simulation, camera, debug, selecting=simulation.respawn_selecting and not paused,
                              intel_index=intel_index, navigation=map_navigation or MapNavigation())
+        self._draw_region_alarm(simulation, camera, paused=paused)
         if not debug:
             self._draw_gameplay_alerts(simulation, camera, map_open=map_open, paused=paused)
         if simulation.planted_charges and not (map_open or inventory_view is not None):
