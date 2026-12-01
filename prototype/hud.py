@@ -657,7 +657,7 @@ class HUD:
                cache_count=0, search_counts=None, seen_enemies=(), inventory_view=None, intel_index=None,
                minimap_open=True, world_view=None, aim_point=None, weapon_image=None,
                visible_enemies=(), threat_candidates=(), map_navigation=None, weapon_images=None,
-               context_options=(), context_index=0):
+               context_options=(), context_index=0, victory_alpha=0.0, victory_result=None):
         self._update_text_scale(camera)
         now = perf_counter()
         if map_open and now >= self.next_update:
@@ -715,6 +715,24 @@ class HUD:
             self.text("facility_hold", (width - self.labels["facility_hold"].width) / 2, bottom + 22)
         if inventory_view is not None:
             self._draw_inventory(camera, *inventory_view, weapon_images or {})
+        if victory_alpha > 0:
+            self._draw_victory(camera, victory_alpha, victory_result or ())
+
+    def _draw_victory(self, camera, alpha, result):
+        width, height = camera.width, camera.height
+        pico.draw_rectangle(0, 0, width, height, 0, 0, 0,
+                            round(255 * alpha), filled=True)
+        opacity = round(255 * max(0.0, (alpha - 0.55) / 0.45))
+        if not opacity:
+            return
+        self.label("victory_title", "캠페인 클리어", 36, ACCENT)
+        self.text("victory_title", (width - self.labels["victory_title"].width) / 2,
+                  height / 2 + 104, opacity=opacity)
+        for index, (label, value) in enumerate(result):
+            key = f"victory_result_{index}"
+            self.label(key, f"{label}  {value}", 20, TEXT)
+            self.text(key, (width - self.labels[key].width) / 2,
+                      height / 2 + 28 - index * 36, opacity=opacity)
 
     def _draw_inventory(self, camera, layout, mouse, press, weapon_images):
         red = ACCENT

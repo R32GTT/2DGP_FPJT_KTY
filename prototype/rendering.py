@@ -282,7 +282,7 @@ class Renderer:
 
     def render(self, simulation, camera, *, debug=False, paused=False, update_ms=0.0, mouse=None, map_open=False,
                inventory_view=None, intel_index=None, minimap_open=True, map_navigation=None, present=True,
-               context_options=(), context_index=0):
+               context_options=(), context_index=0, victory_alpha=0.0, victory_result=None):
         started = perf_counter()
         cursor_visible = inventory_view is not None or map_open
         if cursor_visible != self.cursor_visible:
@@ -608,7 +608,8 @@ class Renderer:
                         weapon_image=self.guns.get(player.weapon.spec.id) if player.weapon else None,
                         visible_enemies=visible_enemies, threat_candidates=threat_candidates,
                         map_navigation=map_navigation, weapon_images=self.guns,
-                        context_options=context_options, context_index=context_index)
+                        context_options=context_options, context_index=context_index,
+                        victory_alpha=victory_alpha, victory_result=victory_result)
         self.last_draw_ms = (perf_counter() - started) * 1000
         if present:
             pico.update_canvas()

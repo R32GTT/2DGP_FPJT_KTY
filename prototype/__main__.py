@@ -8,6 +8,7 @@ from time import perf_counter, sleep
 
 from .ai_scenarios import SCENARIOS
 from .context_actions import execute as execute_context_action, nearby_actions
+from .campaign_results import summarize_campaign
 from .intelligence import collect as collect_intel
 from .interactions import nearby_facility, nearby_watch_post
 from .simulation import FIXED_DT, PlaySimulation
@@ -75,6 +76,8 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
         inventory_layout_until = 0.0
         intel_cursor = 0
         context_key = None
+        victory_started = None
+        victory_result = None
 
         def focus_respawn_site(site):
             controls.map_navigation.focus(site["position"], simulation.world.bounds,
@@ -127,6 +130,7 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                     controls.map_navigation.reset()
                     inventory_layout = None
                     intel_cursor = 0
+                    victory_started = victory_result = None
                 controls.paused = False
                 controls.keys.clear()
                 controls.buttons.clear()
@@ -387,12 +391,18 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                                or controls.intel_open or controls.paused) else ())
             context_index = next((index for index, option in enumerate(context_options)
                                   if option.key == context_key), 0)
+            if simulation.campaign_complete and victory_started is None:
+                victory_started = perf_counter()
+                victory_result = summarize_campaign(simulation.campaign.simulation.state)
+            victory_alpha = (min(1.0, (perf_counter() - victory_started) / 1.2)
+                             if victory_started is not None else 0.0)
             renderer.render(simulation, camera, debug=controls.debug, paused=controls.paused,
                             update_ms=update_ms, mouse=None if inventory_view else controls.mouse,
                             map_open=map_open, inventory_view=inventory_view,
                             intel_index=intel_cursor if controls.intel_open else None,
                             minimap_open=controls.minimap_open, map_navigation=controls.map_navigation,
-                            context_options=context_options, context_index=context_index)
+                            context_options=context_options, context_index=context_index,
+                            victory_alpha=victory_alpha, victory_result=victory_result)
             count += 1
             # 대기가 길어진 오차를 다음 프레임에 누적하지 않는다.
             frame_deadline += FIXED_DT
