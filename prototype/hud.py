@@ -79,31 +79,35 @@ class HUD:
         return self.settings.bindings if self.settings is not None else DEFAULT_BINDINGS
 
     def _draw_context_actions(self, camera, options, selected):
-        visible = 7
+        visible = 3
         start = max(0, min(selected - visible // 2, len(options) - visible))
         rows = options[start:start + visible]
-        width = min(380, camera.width - 24)
-        height = 40 + len(rows) * 28
+        width = min(220, camera.width - 24)
+        height = 32 + len(rows) * 24
         left = (camera.width - width) / 2
         top = (camera.height + height) / 2
         bottom = top - height
-        pico.draw_rectangle(left, bottom, left + width, top, *PANEL, 105, filled=True)
-        pico.draw_rectangle(left, bottom, left + width, top, *PANEL_EDGE, 115)
+        pico.draw_rectangle(left, bottom, left + width, top, *PANEL, 85, filled=True)
+        pico.draw_rectangle(left, bottom, left + width, top, *PANEL_EDGE, 105)
         key = binding_name(self.bindings["supplies"])
         header = f"{key} 실행  ·  휠 선택  ·  {selected + 1}/{len(options)}"
-        self.label("context_header", header, 13, ACCENT)
-        self.text("context_header", left + 12, top - 20)
+        self.label("context_header", header, 12, ACCENT)
+        self.text("context_header", left + 10, top - 16)
         for offset, option in enumerate(rows):
             index = start + offset
-            y = top - 53 - offset * 28
+            y = top - 43 - offset * 24
             if index == selected:
-                pico.draw_rectangle(left + 6, y - 12, left + width - 6, y + 13,
-                                    *THEME.note_selected, 100, filled=True)
+                pico.draw_rectangle(left + 5, y - 10, left + width - 5, y + 11,
+                                    *THEME.note_selected, 90, filled=True)
             label = ("▶ " if index == selected else "  ") + option.label
             if option.hold:
                 label += " · 길게 누르기"
-            self.label(f"context_row/{offset}", label, 13, TEXT if index == selected else THEME.muted)
-            self.text(f"context_row/{offset}", left + 12, y)
+            limit = max(8, int((width - 24) / 12))
+            if len(label) > limit:
+                head = limit // 2
+                label = label[:head] + "…" + label[-(limit - head - 1):]
+            self.label(f"context_row/{offset}", label, 12, TEXT if index == selected else THEME.muted)
+            self.text(f"context_row/{offset}", left + 10, y)
 
     def _draw_map_background(self, world, left, top, width, height):
         if world.map_background_path is None:
