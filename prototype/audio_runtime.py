@@ -86,8 +86,7 @@ class AudioController:
         key, position, delay = None, event.position, 0.0
         if kind == "weapon_fired":
             variant = f"shot_{data.get('weapon')}" + ("_suppressed" if data.get("suppressed") else "")
-            key = variant if variant in self.catalog.sfx else (
-                "shot_suppressed" if data.get("suppressed") else "shot")
+            key = self.catalog.sfx_choice(variant, "shot_suppressed" if data.get("suppressed") else "shot")
             position = data.get("muzzle", position)
             self._shots.append(monotonic())
         elif kind == "bullet_pass":
@@ -96,20 +95,23 @@ class AudioController:
             self._pressure_at = monotonic()
         elif kind == "impact":
             variant = f"impact_{data.get('surface')}"
-            key = variant if variant in self.catalog.sfx else "impact"
+            key = self.catalog.sfx_choice(variant, "impact")
             delay = max(0.0, float(data.get("travel_s", 0)))
         elif kind == "damaged":
             key = "hurt"
             if event.source == "player":
                 self._pressure_at = monotonic()
         elif kind == "footstep":
-            key = "footstep"
+            surface = data.get("surface")
+            key = self.catalog.sfx_choice(f"footstep_{surface}" if surface else None, "footstep")
         elif kind == "explosion_audio":
             key = "explosion"
         elif kind in {"door_changed", "door_opened"}:
             key = "door"
         elif kind == "reload_step_started":
-            key = "reload"
+            weapon, stage = data.get("weapon"), data.get("stage")
+            key = self.catalog.sfx_choice(f"reload_{weapon}_{stage}", f"reload_{weapon}",
+                                          f"reload_{stage}", "reload")
         if key is not None:
             self._send(("sfx", key, tuple(position), data.get("floor", 0), delay,
                         event.source == "player" and kind == "weapon_fired"))
@@ -187,9 +189,9 @@ class _Runtime:
     def __init__(self, engine, catalog, commands, stopping):
         self.engine, self.catalog, self.commands, self.stopping = engine, catalog, commands, stopping
         self.samples = {}
-        for key, spec in catalog.sfx.items():
-            if spec.file.is_file():
-                self.samples[key] = engine.load(spec.file, mono=spec.spatial)
+        for key in catalog.available_sfx:
+            spec = catalog.sfx[key]
+            self.samples[key] = engine.load(spec.file, mono=spec.spatial)
         self.listener = (0.0, 0.0)
         self.floor = 0
         self.scene = "menu"
