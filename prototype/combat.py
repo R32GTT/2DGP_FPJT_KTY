@@ -125,7 +125,6 @@ class Combat:
             return False
         spec = weapon.spec
         self.shots += 1
-        self.events.emit("weapon_fired", time, actor, weapon=spec.id)
         suppressor = weapon.part("muzzle")
         radius = spec.noise_radius * (suppressor.noise_radius_multiplier if suppressor else 1.0)
         strength = 0.8 * (suppressor.sound_strength_multiplier if suppressor else 1.0)
@@ -134,6 +133,8 @@ class Combat:
         spread = weapon.shot_spread_deg * (spec.enemy_spread_multiplier if actor.team == "enemy" else 1)
         angle = actor.facing + math.radians(self.random.uniform(-spread, spread))
         muzzle = weapon_pose(actor)[1]
+        self.events.emit("weapon_fired", time, actor, weapon=spec.id, muzzle=muzzle,
+                         suppressed=suppressor is not None)
         floor = actor.position.floor
         targets = self.actor_indexes[floor]
         transports = self.transports if floor == 0 else None
@@ -145,15 +146,39 @@ class Combat:
             point = (actor.position.x + (muzzle[0] - actor.position.x) * fraction,
                      actor.position.y + (muzzle[1] - actor.position.y) * fraction)
             self.traces.append(Tracer(actor.xy, point, actor.team))
-            self.events.emit("impact", time, actor, surface=surface)
+            self.events.emit_at("impact", time, actor.id, point,
+                                {"team": actor.team, "floor": floor, "surface": surface})
             return True
         damaged = set()
+        nearest_pass = None
         for pellet in range(spec.pellets):
             dispersion = math.radians(self.random.uniform(-spec.pellet_spread_deg, spec.pellet_spread_deg)) if pellet else 0
-            endpoint, impact = self._trace_round(actor, world, muzzle, angle + dispersion, time,
-                                                  targets, transports, damaged)
+            endpoint, impact, surface = self._trace_round(actor, world, muzzle, angle + dispersion, time,
+                                                           targets, transports, damaged)
             if pellet == 0:
                 pressure_end, pressure_impact = endpoint, impact
+                if impact:
+                    speed = 400 if spec.category == "shotgun" else 800 if spec.category == "sniper" else 600
+                    self.events.emit_at("impact", time, actor.id, endpoint,
+                                        {"team": actor.team, "floor": floor, "surface": surface,
+                                         "travel_s": math.dist(muzzle, endpoint) / speed})
+            if actor.team != "player" and floor == self.actors.get("player", actor).position.floor:
+                player = self.actors.get("player")
+                if player is not None and player.hp > 0:
+                    dx, dy = endpoint[0] - muzzle[0], endpoint[1] - muzzle[1]
+                    length_sq = dx * dx + dy * dy
+                    if length_sq:
+                        fraction = max(0.0, min(1.0, ((player.xy[0] - muzzle[0]) * dx
+                                                + (player.xy[1] - muzzle[1]) * dy) / length_sq))
+                        closest = (muzzle[0] + fraction * dx, muzzle[1] + fraction * dy)
+                        distance_sq = (player.xy[0] - closest[0]) ** 2 + (player.xy[1] - closest[1]) ** 2
+                        if distance_sq <= 1.6 ** 2 and (nearest_pass is None or distance_sq < nearest_pass[0]):
+                            speed = 400 if spec.category == "shotgun" else 800 if spec.category == "sniper" else 600
+                            nearest_pass = (distance_sq, closest, math.dist(muzzle, closest) / speed)
+        if nearest_pass is not None and "player" not in damaged:
+            _, point, travel = nearest_pass
+            self.events.emit_at("bullet_pass", time, actor.id, point,
+                                {"team": actor.team, "floor": floor, "travel_s": travel})
         if actor.team == "player":
             self._pressure(actor, world, muzzle, pressure_end, time, damaged, impact=pressure_impact)
         return True
@@ -162,7 +187,7 @@ class Combat:
         spec = actor.weapon.spec
         end = (muzzle[0] + math.cos(angle) * spec.range_m, muzzle[1] + math.sin(angle) * spec.range_m)
         ignored_actors, ignored_walls, endpoint = {actor.id} | self._fallen, set(), end
-        impact = False
+        impact, surface = False, None
         vehicle_hit = transports.raycast(muzzle, end) if transports is not None else None
         for count in range(spec.penetration + 1):
             wall = world.geometry.raycast(muzzle, end, category="bullet", ignore_ids=ignored_walls)
@@ -171,12 +196,14 @@ class Combat:
                 hit, truck, victim = vehicle_hit
                 endpoint = (muzzle[0] + (end[0] - muzzle[0]) * hit, muzzle[1] + (end[1] - muzzle[1]) * hit)
                 impact = True
+                surface = "vehicle"
                 if victim is not None and victim.team != actor.team:
                     damage = spec.damage_at(math.dist(muzzle, endpoint))
                     self._damage(victim, damage, time, vehicle_id=truck.id, incoming=angle + math.pi)
                 break
             if target is not None and (wall is None or target[0] < wall[0]):
                 impact = False
+                surface = None
                 hit, key = target
                 victim = self.actors[key]
                 endpoint = (muzzle[0] + (end[0] - muzzle[0]) * hit, muzzle[1] + (end[1] - muzzle[1]) * hit)
@@ -188,13 +215,15 @@ class Combat:
             elif wall is not None:
                 impact = True
                 hit, key = wall
+                surface = world.geometry.objects[key].material
                 endpoint = (muzzle[0] + (end[0] - muzzle[0]) * hit, muzzle[1] + (end[1] - muzzle[1]) * hit)
                 if world.geometry.objects[key].material not in {"wood", "plaster", "plywood"}:
                     break
                 ignored_walls.add(key)
             else:
                 impact = False
+                surface = None
                 endpoint = end
                 break
         self.traces.append(Tracer(muzzle, endpoint, actor.team))
-        return endpoint, impact
+        return endpoint, impact, surface

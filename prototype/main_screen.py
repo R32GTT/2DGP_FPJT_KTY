@@ -13,6 +13,8 @@ from .hud import HUD
 from .hud_theme import THEME
 from .savegame import DEFAULT_SAVE, latest_save
 from .world import ROOT
+from .audio_canvas import open_canvas
+from .audio_runtime import AudioController
 
 
 ASSETS = ROOT / "assets" / "mainscreen"
@@ -190,10 +192,13 @@ class MainScreen:
 
 def run_main_screen(*, frames=0):
     """메인 화면의 첫 진입점을 실행한다. frames는 화면 검증용 제한이다."""
-    pico.open_canvas(*CANVAS_SIZE, sync=True)
+    open_canvas(pico, *CANVAS_SIZE, sync=True)
     import importlib
     backend = importlib.import_module("pico2d.pico2d")
     screen = MainScreen(backend)
+    from .settings import load_settings
+    audio = AudioController(load_settings())
+    audio.set_scene("menu")
     count = 0
     try:
         while not frames or count < frames:
@@ -202,6 +207,7 @@ def run_main_screen(*, frames=0):
             while sdl2.SDL_PollEvent(ctypes.byref(event)):
                 action = screen.handle(event, now)
                 if action is not None:
+                    audio.play_ui()
                     return action
             screen.draw(now)
             count += 1
@@ -210,6 +216,7 @@ def run_main_screen(*, frames=0):
                 sleep(remaining)
     finally:
         screen.close()
+        audio.close()
         pico.close_canvas()
     return None
 
@@ -226,7 +233,9 @@ def run_frontend(*, frames=0):
     from .simulation import PlaySimulation
 
     settings = load_settings()
-    pico.open_canvas(*CANVAS_SIZE, sync=True)
+    open_canvas(pico, *CANVAS_SIZE, sync=True)
+    audio = AudioController(settings)
+    audio.set_scene("menu")
     import importlib
     backend = importlib.import_module("pico2d.pico2d")
     screen = MainScreen(backend)
@@ -266,6 +275,7 @@ def run_frontend(*, frames=0):
                 else:
                     result = screen.handle(event, frame_start)
                 if result is not None:
+                    audio.play_ui()
                     action = result
                     break
             if action == "quit":
@@ -294,7 +304,7 @@ def run_frontend(*, frames=0):
                     screen.menu_requested = True
                     screen._cursor(True)
             elif action == "settings":
-                options_screen = SettingsScreen(backend, screen, settings)
+                options_screen = SettingsScreen(backend, screen, settings, audio=audio)
             elif action in {"start", "load"}:
                 try:
                     if action == "start":
@@ -337,8 +347,9 @@ def run_frontend(*, frames=0):
                         slot_screen.close()
                         slot_screen = None
                     screen.close()
-                    destination = run_window(simulation, manage_canvas=False, settings=settings,
+                    destination = run_window(simulation, manage_canvas=False, settings=settings, audio=audio,
                                              current_slot=current_slot)
+                    audio.set_scene("menu")
                     screen = MainScreen(backend)
                     if destination == "quit":
                         break
@@ -363,4 +374,5 @@ def run_frontend(*, frames=0):
         if slot_screen is not None:
             slot_screen.close()
         screen.close()
+        audio.close()
         pico.close_canvas()

@@ -6,6 +6,7 @@ import pico2d as pico
 import sdl2
 
 from .camera import CANVAS_SIZE
+from .audio_catalog import AudioCatalog, MUSIC_SLOTS
 from .hud import HUD
 from .hud_theme import THEME
 from .settings import (ACTION_NAMES, ACTION_ROWS, Binding, DISPLAY_MODES, KEY_PAGE_SIZE,
@@ -13,7 +14,8 @@ from .settings import (ACTION_NAMES, ACTION_ROWS, Binding, DISPLAY_MODES, KEY_PA
                        binding_name, input_mods)
 
 
-PAGES = (("keys", "키 설정"), ("display", "화면 설정"), ("profiling", "성능 기록"))
+PAGES = (("keys", "키 설정"), ("display", "화면 설정"),
+         ("audio", "오디오"), ("profiling", "성능 기록"))
 MODE_NAMES = {"windowed": "창 모드", "borderless": "전체 화면"}
 CONFIRM_SECONDS = 10.0
 
@@ -23,10 +25,12 @@ def _inside(x, y, box):
 
 
 class SettingsScreen:
-    def __init__(self, backend, background, settings):
+    def __init__(self, backend, background, settings, audio=None):
         self.backend = backend
         self.background = background
         self.settings = settings
+        self.audio = audio
+        self.audio_catalog = audio.catalog if audio is not None else AudioCatalog()
         self.hud = HUD(backend)
         self.page = "hub"
         self.key_page = 0
@@ -92,6 +96,34 @@ class SettingsScreen:
         self.previous_display = previous
         self.confirm_until = perf_counter() + CONFIRM_SECONDS
 
+    def _audio_change(self, row, step):
+        if row == "theme":
+            choices = tuple(self.audio_catalog.themes) or ("default",)
+            current = self.settings.audio_theme
+            self.settings.audio_theme = choices[(choices.index(current) + step) % len(choices)] if current in choices else choices[0]
+        elif row in MUSIC_SLOTS:
+            choices = (None, *self.audio_catalog.music_files)
+            current = self.settings.music_slots.get(row)
+            selected = self.audio_catalog.resolve(current) if current else None
+            index = choices.index(selected) if selected in choices else 0
+            choice = choices[(index + step) % len(choices)]
+            if choice is None:
+                self.settings.music_slots.pop(row, None)
+            else:
+                self.settings.music_slots[row] = self.audio_catalog.relative(choice)
+        else:
+            value = getattr(self.settings, row)
+            setattr(self.settings, row, round(max(0.0, min(1.0, value + step * 0.1)), 2))
+        try:
+            self.settings.save()
+        except OSError as error:
+            self.status = str(error)
+            return
+        if self.audio is not None:
+            self.audio.apply_settings(immediate=True)
+            self.audio.play_ui()
+        self.status = "오디오 설정 저장됨"
+
     def _back(self):
         if self.capturing is not None:
             self.capturing = None
@@ -153,7 +185,7 @@ class SettingsScreen:
             return self._back()
         if self.page == "hub":
             for index, (name, _) in enumerate(PAGES):
-                top = 485 - index * 115
+                top = 520 - index * 95
                 if _inside(x, y, (295, top - 40, 985, top + 40)):
                     self.page = name
                     self.status = ""
@@ -188,6 +220,13 @@ class SettingsScreen:
                 self.size = self.sizes[(self.sizes.index(self.size) + step) % len(self.sizes)]
             elif _inside(x, y, (844, 91, 1020, 140)):
                 self._apply()
+        elif self.page == "audio":
+            rows = ("theme", *MUSIC_SLOTS, "music_volume", "sfx_volume")
+            for index, name in enumerate(rows):
+                center = 555 - index * 54
+                if _inside(x, y, (286, center - 22, 997, center + 22)):
+                    self._audio_change(name, -1 if x < 765 else 1)
+                    break
         elif self.page == "profiling" and _inside(x, y, (286, 427, 997, 503)):
             previous = self.settings.profile_cpu
             self.settings.profile_cpu = not previous
@@ -208,12 +247,13 @@ class SettingsScreen:
         pico.draw_rectangle(220, 72, 1060, 650, 0, 0, 0, 182, filled=True)
         pico.draw_rectangle(220, 72, 1060, 650, *THEME.white, 134)
         pico.draw_rectangle(245, 578, 1035, 580, *THEME.red, 229, filled=True)
-        title = "설정" if self.page == "hub" else "키 설정" if self.page == "keys" else "화면 설정" if self.page == "display" else "성능 기록"
+        title = {"hub": "설정", "keys": "키 설정", "display": "화면 설정",
+                 "audio": "오디오", "profiling": "성능 기록"}[self.page]
         self._label("heading", title, 266, 608, 31)
         self._label("back", "뒤로", 279, 115, 20)
         if self.page == "hub":
             for index, (_, label) in enumerate(PAGES):
-                center = 485 - index * 115
+                center = 520 - index * 95
                 pico.draw_rectangle(295, center - 40, 985, center + 40, 0, 0, 0, 120, filled=True)
                 pico.draw_rectangle(295, center - 40, 985, center + 40, *THEME.white, 110)
                 self._label(f"category/{index}", label, 337, center, 24)
@@ -252,6 +292,26 @@ class SettingsScreen:
             self._label("display_hint", "전체 화면에서는 모니터 크기를 사용합니다", 316, 293, 15, THEME.muted)
             self._label("apply", "적용", 876, 115, 20)
             pico.draw_rectangle(844, 91, 1020, 93, *THEME.red, 255, filled=True)
+        elif self.page == "audio":
+            labels = {"theme": "테마", "menu": "메인 화면", "exploration": "탐색",
+                      "combat_1": "전투 1", "combat_2": "전투 2", "combat_3": "전투 3",
+                      "music_volume": "음악 음량", "sfx_volume": "효과음 음량"}
+            for index, name in enumerate(("theme", *MUSIC_SLOTS, "music_volume", "sfx_volume")):
+                center = 555 - index * 54
+                pico.draw_rectangle(286, center - 22, 997, center + 22, 0, 0, 0, 135, filled=True)
+                pico.draw_rectangle(286, center - 22, 997, center + 22, *THEME.white, 75)
+                self._label(f"audio_label/{name}", labels[name], 310, center, 17)
+                if name == "theme":
+                    value = self.settings.audio_theme
+                elif name in MUSIC_SLOTS:
+                    override = self.settings.music_slots.get(name)
+                    value = override.rsplit("/", 1)[-1] if override else "테마 기본곡"
+                else:
+                    value = f"{getattr(self.settings, name):.0%}"
+                self._label(f"audio_value/{name}", value[:30], 615, center, 16)
+                self._label(f"audio_prev/{name}", "<", 565, center, 19)
+                self._label(f"audio_next/{name}", ">", 954, center, 19)
+            self._label("audio_hint", "music 폴더에 곡을 넣으면 재시작 후 목록에 나타납니다", 310, 115, 14, THEME.muted)
         else:
             pico.draw_rectangle(286, 427, 997, 503, 0, 0, 0, 135, filled=True)
             pico.draw_rectangle(286, 427, 997, 503, *THEME.white, 75)

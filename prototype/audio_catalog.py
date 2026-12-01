@@ -53,8 +53,11 @@ class AudioCatalog:
     def choice(self, theme, slot, overrides=None):
         override = (overrides or {}).get(slot)
         if override:
-            path = self.resolve(override)
-            if path.is_file():
+            try:
+                path = self.resolve(override)
+            except (TypeError, ValueError):
+                path = None
+            if path is not None and path.is_file():
                 return path
         path = self.themes.get(theme, self.themes.get("default", {})).get(slot)
         return path if path is not None and path.is_file() else None

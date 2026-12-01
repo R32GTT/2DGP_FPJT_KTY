@@ -218,7 +218,7 @@ class PauseScreen:
         pico.update_canvas()
 
 
-def run_pause(backend, settings, simulation, current_slot=None, initial_page="menu"):
+def run_pause(backend, settings, simulation, current_slot=None, initial_page="menu", audio=None):
     """게임 틱을 멈춘 채 메뉴 입력을 처리한다."""
     from .savegame import CampaignSaveError, load_game, save_game
     from .settings_screen import SettingsScreen
@@ -249,11 +249,13 @@ def run_pause(backend, settings, simulation, current_slot=None, initial_page="me
                 result = pause.handle(event)
                 if result is None:
                     continue
+                if audio is not None:
+                    audio.play_ui()
                 action, path = result
                 if action in ("resume", "quit"):
                     return action, None, pause.current_slot
                 if action == "settings":
-                    options = SettingsScreen(backend, pause.background, settings)
+                    options = SettingsScreen(backend, pause.background, settings, audio=audio)
                 elif action in ("save", "save_exit", "load"):
                     if not simulation.presence:
                         pause.status = "이 장면은 저장·불러오기를 지원하지 않습니다"

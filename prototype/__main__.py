@@ -21,7 +21,7 @@ EQUIPMENT_RANGE_SCENE = DEFAULT_SCENE.with_name("ai_facility.json")
 
 
 def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_open=False,
-               manage_canvas=True, settings=None, current_slot=None):
+               manage_canvas=True, settings=None, current_slot=None, audio=None):
     import pico2d
     from .camera import CANVAS_SIZE, PlayCamera
     from .controls import Controls
@@ -31,10 +31,17 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
     from .map_navigation import RESPAWN_SIDEBAR
     from .settings import apply_display, binding_name, load_settings
     from .pause_screen import run_pause
+    from .audio_canvas import open_canvas
+    from .audio_runtime import AudioController
 
     if manage_canvas:
-        pico2d.open_canvas(*CANVAS_SIZE, sync=True)
+        open_canvas(pico2d, *CANVAS_SIZE, sync=True)
     settings = settings or load_settings()
+    own_audio = audio is None
+    if own_audio:
+        audio = AudioController(settings)
+    audio.set_scene("game")
+    audio.bind(simulation)
     import importlib
     backend = importlib.import_module("pico2d.pico2d")
     renderer = None
@@ -72,11 +79,15 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
             elapsed, previous = min(MAX_SIMULATION_BACKLOG_S, started - previous), started
             actions = controls.poll(camera, respawn_selecting=simulation.respawn_selecting)
             if controls.pause_requested:
+                audio.set_paused(True)
+                audio.play_ui()
                 renderer.render(simulation, camera, debug=controls.debug, paused=False,
                                 map_open=controls.map_open, minimap_open=controls.minimap_open,
                                 map_navigation=controls.map_navigation, present=False)
                 result, loaded, current_slot = run_pause(
-                    backend, settings, simulation, current_slot, initial_page=controls.pause_page)
+                    backend, settings, simulation, current_slot, initial_page=controls.pause_page,
+                    audio=audio)
+                audio.set_paused(False)
                 controls.pause_requested = False
                 controls.pause_page = "menu"
                 if result in ("menu", "quit"):
@@ -89,6 +100,7 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                     if simulation.world.chunks:
                         simulation.world.chunks.close()
                     renderer, simulation = replacement, loaded
+                    audio.bind(simulation)
                     if simulation.world.chunks:
                         simulation.world.chunks.start_prefetch()
                     camera.follow(simulation.player.xy)
@@ -132,6 +144,7 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                             if simulation.world.chunks:
                                 simulation.world.chunks.close()
                             renderer, simulation = replacement, loaded
+                            audio.bind(simulation)
                             current_slot = slot
                             if simulation.world.chunks:
                                 simulation.world.chunks.start_prefetch()
@@ -182,6 +195,7 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                                                 search_drill=select_drill or simulation.search_drill,
                                                 stack_drill=select_stack or simulation.stack_drill,
                                                 stack_variant=stack_variant, equipment_range=simulation.equipment_range)
+                    audio.bind(simulation)
                     simulation.range_night = range_night
                     stack_previewed = False
                     controls.keys.clear()
@@ -197,6 +211,7 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                     if action == "inventory":
                         if simulation.player.hp > 0 and not simulation.respawn_selecting:
                             controls.inventory_open = not controls.inventory_open
+                            audio.play_ui("inventory")
                             controls.map_open = controls.intel_open = False
                             controls.firing = controls.aiming = controls.trigger_pending = False
                             inventory_cursor = 0
@@ -305,6 +320,7 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                         simulation.message = f"{simulation.stack_title} 완료 · P 통과 재개"
                         break
             camera.recenter(simulation.player.xy)
+            audio.snapshot(simulation)
             update_ms = (perf_counter() - started) * 1000
             inventory_view = None
             if controls.inventory_open and simulation.player.hp > 0:
@@ -349,6 +365,9 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
             elif remaining < -FIXED_DT:
                 frame_deadline = now
     finally:
+        audio.bind(None)
+        if own_audio:
+            audio.close()
         if simulation.world.chunks:
             simulation.world.chunks.close()
         if renderer is not None:

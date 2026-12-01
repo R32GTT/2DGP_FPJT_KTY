@@ -148,6 +148,7 @@ class PlaySimulation:
         campaign.recapture_ready = self.transports.recapture_ready
         self.combat = Combat(self.events, self.transports)
         self.time, self.footstep_at = float(campaign.state.world_time), 0.0
+        self.guard_footstep_at = {}
         self._chunk_velocity = (0.0, 0.0)
         self.message = "R 재장전 / C 취소 / 1·2·3 총기 교체 / V 단발·연사 / F 문 / E 상호작용"
         if self.world.territories:
@@ -513,6 +514,8 @@ class PlaySimulation:
                                                     self.time, self.player.team))
             self.combat.blast(self.world, point, floor, frag.effect.radius,
                               (self.player, *self.guards), self.time, self.player.id)
+            self.events.emit_at("explosion_audio", self.time, self.player.id, point,
+                                {"floor": floor, "team": self.player.team})
         self.message = f"C4 {len(charges)}개 원격 기폭"
 
     def _drop_equipment(self):
@@ -682,6 +685,8 @@ class PlaySimulation:
                 brain.sense_at = self.time
 
     def _activate_frag(self, activation):
+        self.events.emit_at("explosion_audio", self.time, activation.source, activation.position,
+                            {"floor": activation.floor, "team": activation.team})
         self.combat.blast(self.world, activation.position, activation.floor, activation.spec.effect.radius,
                           (self.player, *self.guards), self.time, activation.source)
 
@@ -767,10 +772,12 @@ class PlaySimulation:
             moved = math.dist(previous, self.player.xy)
             if moved > 0.001:
                 player_motion = 0.72 if walking else 1.25 if sprint else 1.0
-            if moved > 0.001 and not walking and self.time >= self.footstep_at:
-                self.events.emit("noise", self.time, self.player, radius=12 if sprint else 5,
-                                 strength=0.45 if sprint else 0.25, reason="footstep")
-                self.footstep_at = self.time + (0.35 if sprint else 0.5)
+            if moved > 0.001 and self.time >= self.footstep_at:
+                self.events.emit("footstep", self.time, self.player)
+                if not walking:
+                    self.events.emit("noise", self.time, self.player, radius=12 if sprint else 5,
+                                     strength=0.45 if sprint else 0.25, reason="footstep")
+                self.footstep_at = self.time + (0.35 if sprint else 0.65 if walking else 0.5)
             if self.player.weapon is not None:
                 self.player.weapon.update_accuracy(
                     FIXED_DT, aiming=aiming, movement_speed_mps=moved / FIXED_DT,
@@ -810,6 +817,11 @@ class PlaySimulation:
                 blocker = move_actor(actor, intent.direction, self.world, intent.step_dt, speed=speed,
                                      neighbors=self.ai.crowd.neighbors.get(actor.id, ()), allow_slide=not intent.move_straight,
                                      vehicle_blocked=self.transports.blocks_movement)
+                if (actor.xy != guard_previous and actor.position.floor == self.player.position.floor
+                        and math.dist(actor.xy, self.player.xy) < 9
+                        and self.time >= self.guard_footstep_at.get(actor.id, 0)):
+                    self.events.emit("footstep", self.time, actor)
+                    self.guard_footstep_at[actor.id] = self.time + 0.55
                 if actor.weapon is not None:
                     movement_speed = math.dist(guard_previous, actor.xy) / max(FIXED_DT, intent.step_dt)
                     actor.weapon.update_accuracy(FIXED_DT, movement_speed_mps=movement_speed)

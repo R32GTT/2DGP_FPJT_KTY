@@ -18,6 +18,7 @@ class EventBus:
         self.pending = []
         self.history = deque(maxlen=128)
         self.counts = Counter()
+        self.on_emit = None
 
     def emit(self, kind, time, actor, **data):
         return self.emit_at(kind, time, actor.id, actor.xy,
@@ -28,6 +29,8 @@ class EventBus:
         self.pending.append(event)
         self.history.append(event)
         self.counts[kind] += 1
+        if self.on_emit is not None:
+            self.on_emit(event)
         return event
 
     def drain(self):

@@ -116,6 +116,12 @@ class AppSettings:
     window_mode: str = "windowed"
     window_size: tuple[int, int] = (1280, 720)
     profile_cpu: bool = False
+    audio_theme: str = "default"
+    music_slots: dict[str, str] = field(default_factory=dict)
+    music_volume: float = 0.7
+    sfx_volume: float = 0.8
+    audio_source: dict | None = None
+    audio_source_state: tuple | None = None
     path: Path = field(default_factory=settings_path)
     extra: dict = field(default_factory=dict)
 
@@ -158,10 +164,19 @@ class AppSettings:
         self.bindings = DEFAULT_BINDINGS.copy()
 
     def save(self):
+        audio_state = (self.audio_theme, tuple(sorted(self.music_slots.items())),
+                       self.music_volume, self.sfx_volume)
+        if self.audio_source is not None and audio_state == self.audio_source_state:
+            audio_payload = self.audio_source
+        else:
+            audio_payload = {**(self.audio_source or {}), "theme": self.audio_theme,
+                             "music_slots": self.music_slots, "music_volume": self.music_volume,
+                             "sfx_volume": self.sfx_volume}
         payload = {**self.extra, "version": 1,
                    "bindings": {name: binding.as_dict() for name, binding in self.bindings.items()},
                    "display": {"mode": self.window_mode, "size": list(self.window_size)},
-                   "profiling": {"enabled": self.profile_cpu}}
+                   "profiling": {"enabled": self.profile_cpu},
+                   "audio": audio_payload}
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temporary = self.path.with_suffix(self.path.suffix + ".tmp")
         temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -181,7 +196,23 @@ def load_settings(path=None):
         if not isinstance(payload, dict) or payload.get("version") != 1:
             return settings
         settings.extra = {name: value for name, value in payload.items()
-                          if name not in ("version", "bindings", "display", "profiling")}
+                          if name not in ("version", "bindings", "display", "profiling", "audio")}
+        audio = payload.get("audio", {})
+        if isinstance(audio, dict):
+            settings.audio_source = audio.copy() if "audio" in payload else None
+            if isinstance(audio.get("theme"), str):
+                settings.audio_theme = audio["theme"]
+            slots = audio.get("music_slots", {})
+            if isinstance(slots, dict):
+                settings.music_slots = {key: value for key, value in slots.items()
+                                        if key in ("menu", "exploration", "combat_1", "combat_2", "combat_3")
+                                        and isinstance(value, str)}
+            for key in ("music_volume", "sfx_volume"):
+                value = audio.get(key)
+                if type(value) in (float, int) and 0 <= value <= 1:
+                    setattr(settings, key, float(value))
+            settings.audio_source_state = (settings.audio_theme, tuple(sorted(settings.music_slots.items())),
+                                           settings.music_volume, settings.sfx_volume)
         profiling = payload.get("profiling", {})
         if isinstance(profiling, dict) and type(profiling.get("enabled")) is bool:
             settings.profile_cpu = profiling["enabled"]
