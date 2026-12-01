@@ -59,6 +59,7 @@ class HUD:
         self.scaled_fonts = {}
         self.text_scale = 1.0
         self.labels = {}
+        self._context_wrap_cache = {}
         self.next_update = 0.0
         self.next_debug_update = 0.0
         self.ai_rows = 0
@@ -78,36 +79,77 @@ class HUD:
     def bindings(self):
         return self.settings.bindings if self.settings is not None else DEFAULT_BINDINGS
 
+    def _context_lines(self, label, max_width):
+        key = label, max_width
+        cached = self._context_wrap_cache.get(key)
+        if cached is not None:
+            return cached
+        if 12 not in self.fonts:
+            self.fonts[12] = pico.load_font(self.font_path, 12)
+        width, height = ctypes.c_int(), ctypes.c_int()
+
+        def fits(value):
+            if self.backend.TTF_SizeUTF8(self.fonts[12].font, value.encode("utf-8"),
+                                         ctypes.byref(width), ctypes.byref(height)) < 0:
+                raise RuntimeError("상호작용 글자 크기 측정 실패")
+            return width.value * FONT_WIDTH_SCALE <= max_width
+
+        lines = []
+        remaining = label.strip()
+        while remaining:
+            if fits(remaining):
+                lines.append(remaining)
+                break
+            low, high = 1, len(remaining)
+            while low < high:
+                middle = (low + high + 1) // 2
+                if fits(remaining[:middle]):
+                    low = middle
+                else:
+                    high = middle - 1
+            cut = max(1, low)
+            space = remaining.rfind(" ", 0, cut + 1)
+            if space >= cut // 2:
+                cut = space
+            lines.append(remaining[:cut].rstrip())
+            remaining = remaining[cut:].lstrip()
+        if len(self._context_wrap_cache) >= 256:
+            self._context_wrap_cache.clear()
+        self._context_wrap_cache[key] = tuple(lines)
+        return self._context_wrap_cache[key]
+
     def _draw_context_actions(self, camera, options, selected):
         visible = 3
         start = max(0, min(selected - visible // 2, len(options) - visible))
         rows = options[start:start + visible]
         width = min(220, camera.width - 24)
-        height = 32 + len(rows) * 24
+        labels = [("▶ " if start + offset == selected else "  ") + option.label
+                  + (" · 길게 누르기" if option.hold else "")
+                  for offset, option in enumerate(rows)]
+        lines = [self._context_lines(label, width - 20) for label in labels]
+        row_heights = [max(24, len(row) * 18 + 6) for row in lines]
+        height = 32 + sum(row_heights)
         left = (camera.width - width) / 2 + camera.width * 0.1
         top = (camera.height + height) / 2 - camera.height * 0.07
         bottom = top - height
         pico.draw_rectangle(left, bottom, left + width, top, *PANEL, 85, filled=True)
         pico.draw_rectangle(left, bottom, left + width, top, *PANEL_EDGE, 105)
         key = binding_name(self.bindings["supplies"])
-        header = f"{key} 실행  ·  휠 선택  ·  {selected + 1}/{len(options)}"
+        header = f"{key} 실행 · 휠 {selected + 1}/{len(options)}"
         self.label("context_header", header, 12, ACCENT)
         self.text("context_header", left + 10, top - 16)
-        for offset, option in enumerate(rows):
+        row_top = top - 32
+        for offset, (row, row_height) in enumerate(zip(lines, row_heights)):
             index = start + offset
-            y = top - 43 - offset * 24
             if index == selected:
-                pico.draw_rectangle(left + 5, y - 10, left + width - 5, y + 11,
+                pico.draw_rectangle(left + 5, row_top - row_height + 2,
+                                    left + width - 5, row_top - 2,
                                     *THEME.note_selected, 90, filled=True)
-            label = ("▶ " if index == selected else "  ") + option.label
-            if option.hold:
-                label += " · 길게 누르기"
-            limit = max(8, int((width - 24) / 12))
-            if len(label) > limit:
-                head = limit // 2
-                label = label[:head] + "…" + label[-(limit - head - 1):]
-            self.label(f"context_row/{offset}", label, 12, TEXT if index == selected else THEME.muted)
-            self.text(f"context_row/{offset}", left + 10, y)
+            for line_index, line in enumerate(row):
+                text_key = f"context_row/{offset}/{line_index}"
+                self.label(text_key, line, 12, TEXT if index == selected else THEME.muted)
+                self.text(text_key, left + 10, row_top - 12 - line_index * 18)
+            row_top -= row_height
 
     def _draw_intel_notice(self, simulation, camera):
         notice = getattr(simulation, "intel_notice", None)
