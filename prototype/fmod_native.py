@@ -19,7 +19,9 @@ FMOD_EQ_LOWPASS_24DB = 2
 
 
 class FmodError(RuntimeError):
-    pass
+    def __init__(self, message, result=None):
+        super().__init__(message)
+        self.result = result
 
 
 class FmodEngine:
@@ -107,7 +109,7 @@ class FmodEngine:
     def _check(self, name, *args):
         result = getattr(self.dll, name)(*args)
         if result:
-            raise FmodError(f"{name} failed: FMOD_RESULT {result}")
+            raise FmodError(f"{name} failed: FMOD_RESULT {result}", result)
 
     def load(self, path, *, mono=False):
         sound = c_void_p()
@@ -121,11 +123,15 @@ class FmodEngine:
         channel = c_void_p()
         self._check("FMOD_System_PlaySound", self.system, sound, self.groups[group], 1, byref(channel))
         voice = FmodVoice(self, channel)
-        voice.gain = gain
-        voice.position = position
-        if looping:
-            self._check("FMOD_Channel_SetMode", channel, FMOD_LOOP_NORMAL)
-        self._check("FMOD_Channel_SetPaused", channel, 0)
+        try:
+            voice.gain = gain
+            voice.position = position
+            if looping:
+                self._check("FMOD_Channel_SetMode", channel, FMOD_LOOP_NORMAL)
+            self._check("FMOD_Channel_SetPaused", channel, 0)
+        except Exception:
+            voice.stop()
+            raise
         self._voices.append(voice)
         return voice
 
@@ -176,22 +182,56 @@ class FmodEngine:
     def close(self):
         if not self.system:
             return
-        for stream in list(self._streams):
-            stream.close()
-            stream.release_when_ready()
-        for voice in self.voices:
-            voice.stop()
-        for sound in self._sounds:
-            self._check("FMOD_Sound_Release", sound)
-        for name, dsp in self.dsps:
-            self._check("FMOD_ChannelGroup_RemoveDSP", self.groups[name], dsp)
-            self._check("FMOD_DSP_Release", dsp)
-        for group in self.groups.values():
-            self._check("FMOD_ChannelGroup_Release", group)
-        self._check("FMOD_System_Release", self.system)
-        self.system = c_void_p()
+        streams, self._streams = list(getattr(self, "_streams", [])), []
+        for stream in streams:
+            try:
+                stream.close()
+            except Exception:
+                pass
+            try:
+                stream.release_when_ready()
+            except Exception:
+                pass
+        voices, self._voices = list(getattr(self, "_voices", [])), []
+        for voice in voices:
+            try:
+                voice.stop()
+            except Exception:
+                pass
+        sounds, self._sounds = list(getattr(self, "_sounds", [])), []
+        for sound in sounds:
+            try:
+                self._check("FMOD_Sound_Release", sound)
+            except Exception:
+                pass
+        dsps, self.dsps = list(getattr(self, "dsps", [])), []
+        for name, dsp in dsps:
+            group = getattr(self, "groups", {}).get(name)
+            if group is not None:
+                try:
+                    self._check("FMOD_ChannelGroup_RemoveDSP", group, dsp)
+                except Exception:
+                    pass
+            try:
+                self._check("FMOD_DSP_Release", dsp)
+            except Exception:
+                pass
+        for group in list(getattr(self, "groups", {}).values()):
+            try:
+                self._check("FMOD_ChannelGroup_Release", group)
+            except Exception:
+                pass
+        try:
+            self._check("FMOD_System_Release", self.system)
+        except Exception:
+            pass
+        finally:
+            self.system = c_void_p()
         if self._com_main:
-            self._ole32.CoUninitialize()
+            try:
+                self._ole32.CoUninitialize()
+            except Exception:
+                pass
             self._com_main = False
 
     def __enter__(self):
@@ -254,9 +294,14 @@ class FmodVoice:
         pass
 
     def stop(self):
-        if not self._closed:
+        if self._closed:
+            return
+        self._closed = True
+        try:
             self.engine._check("FMOD_Channel_Stop", self.channel)
-            self._closed = True
+        except Exception:
+            # A stolen or already-finished channel must not kill the audio thread.
+            pass
 
 
 class FmodStream:
@@ -293,17 +338,27 @@ class FmodStream:
     def close(self):
         if self._closed:
             return
-        if self.channel is not None:
-            self.engine._check("FMOD_Channel_Stop", self.channel)
         self._closed = True
+        if self.channel is not None:
+            try:
+                self.engine._check("FMOD_Channel_Stop", self.channel)
+            except Exception:
+                # The channel may already have been stolen by FMOD.
+                pass
         self.release_when_ready()
 
     def release_when_ready(self):
         if not self._closed or self._released:
             return
         state = c_int()
-        result = self.engine.dll.FMOD_Sound_GetOpenState(self.sound, byref(state), None, None, None)
+        try:
+            result = self.engine.dll.FMOD_Sound_GetOpenState(self.sound, byref(state), None, None, None)
+        except Exception:
+            return
         if result == 0 and state.value not in (0, 2):
             return
-        self.engine._check("FMOD_Sound_Release", self.sound)
+        try:
+            self.engine._check("FMOD_Sound_Release", self.sound)
+        except Exception:
+            return
         self._released = True
