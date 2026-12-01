@@ -21,7 +21,7 @@ EQUIPMENT_RANGE_SCENE = DEFAULT_SCENE.with_name("ai_facility.json")
 
 
 def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_open=False,
-               manage_canvas=True, settings=None, current_slot=None, audio=None):
+               manage_canvas=True, settings=None, current_slot=None, audio=None, show_tutorial=False):
     import pico2d
     from .camera import CANVAS_SIZE, PlayCamera
     from .controls import Controls
@@ -56,6 +56,9 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
         test_mode = (facility_test or bool(simulation.ai_scenario)) and not simulation.equipment_range
         controls = Controls(settings)
         camera = PlayCamera(zoom=zoom if zoom is not None else 0.55 if facility_test or test_mode else 1.0)
+        if show_tutorial:
+            controls.pause_requested = True
+            controls.pause_page = "tutorial"
         controls.debug = test_mode if debug is None else debug
         controls.paused = test_mode if paused is None else paused
         controls.map_open = map_open

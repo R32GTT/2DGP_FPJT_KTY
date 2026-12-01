@@ -395,7 +395,7 @@ def run_frontend(*, frames=0):
                         slot_screen = None
                     screen.close()
                     destination = run_window(simulation, manage_canvas=False, settings=settings, audio=audio,
-                                             current_slot=current_slot)
+                                             current_slot=current_slot, show_tutorial=current_slot is None)
                     audio.set_scene("menu")
                     screen = MainScreen(backend)
                     if destination == "quit":

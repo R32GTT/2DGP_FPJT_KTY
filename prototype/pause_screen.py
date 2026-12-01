@@ -12,9 +12,10 @@ from .camera import CANVAS_SIZE
 from .hud import HUD
 from .hud_theme import THEME
 from .savegame import AUTO_SAVE, compatible_save, content_version, save_slots
+from .tutorial import displayed_lines, pages as tutorial_pages
 
 
-MENU = (("resume", "이어하기"), ("save", "저장"), ("load", "로드"),
+MENU = (("resume", "이어하기"), ("tutorial", "작전 수첩"), ("save", "저장"), ("load", "로드"),
         ("settings", "설정"), ("save_exit", "저장 및 메인화면"))
 ROW_TOP = 535
 ROW_STEP = 44
@@ -47,15 +48,18 @@ class FrozenGame:
 
 
 class PauseScreen:
-    def __init__(self, backend, current_slot=None, *, background=None, load_only=False):
+    def __init__(self, backend, current_slot=None, *, background=None, load_only=False, settings=None):
         self.backend = backend
         self.background = background if background is not None else FrozenGame(backend)
         self.external_background = background is not None
         self.load_only = load_only
+        self.settings = settings
         self.hud = HUD(backend)
         self.current_slot = current_slot
         self.page = "load" if load_only else "menu"
         self.selected = 0
+        self.tutorial_index = 0
+        self.tutorial_exit = "menu"
         self.pending_choice = None
         self.return_page = "menu"
         self.status = ""
@@ -118,6 +122,26 @@ class PauseScreen:
     def handle(self, event):
         if event.type == sdl2.SDL_QUIT:
             return "quit", None
+        if self.page == "tutorial":
+            if event.type == sdl2.SDL_MOUSEWHEEL and event.wheel.y:
+                self.tutorial_index = max(0, min(len(tutorial_pages()) - 1,
+                                                  self.tutorial_index - event.wheel.y))
+            elif event.type == sdl2.SDL_KEYDOWN and not event.key.repeat:
+                key = event.key.keysym.sym
+                if key == sdl2.SDLK_ESCAPE:
+                    if self.tutorial_exit == "resume":
+                        return "resume", None
+                    self.page = "menu"
+                elif key in (sdl2.SDLK_LEFT, sdl2.SDLK_UP):
+                    self.tutorial_index = max(0, self.tutorial_index - 1)
+                elif key in (sdl2.SDLK_RIGHT, sdl2.SDLK_DOWN, sdl2.SDLK_RETURN, sdl2.SDLK_SPACE):
+                    if self.tutorial_index + 1 < len(tutorial_pages()):
+                        self.tutorial_index += 1
+                    else:
+                        if self.tutorial_exit == "resume":
+                            return "resume", None
+                        self.page = "menu"
+            return None
         if event.type == sdl2.SDL_KEYDOWN and not event.key.repeat:
             key = event.key.keysym.sym
             if self.page == "confirm":
@@ -182,6 +206,10 @@ class PauseScreen:
 
     def draw(self):
         self.background.draw_scene(perf_counter(), show_title=self.external_background)
+        if self.page == "tutorial":
+            self._draw_tutorial()
+            pico.update_canvas()
+            return
         pico.draw_rectangle(0, 0, *CANVAS_SIZE, 0, 0, 0, 156, filled=True)
         pico.draw_rectangle(840, 0, 1280, 720, 0, 0, 0, 196, filled=True)
         pico.draw_rectangle(840, 0, 842, 720, *THEME.white, 205, filled=True)
@@ -217,14 +245,27 @@ class PauseScreen:
             self._label("confirm_no", "취소", 723, 301, 20)
         pico.update_canvas()
 
+    def _draw_tutorial(self):
+        page = tutorial_pages()[self.tutorial_index]
+        pico.draw_rectangle(0, 0, *CANVAS_SIZE, 0, 0, 0, 160, filled=True)
+        pico.draw_rectangle(160, 72, 1120, 648, *THEME.note_green, 245, filled=True)
+        pico.draw_rectangle(160, 72, 1120, 648, *THEME.note_edge, 240)
+        pico.draw_rectangle(195, 110, 198, 610, *THEME.note_edge, 125, filled=True)
+        self._label("tutorial_title", page["title"], 226, 565, 26, THEME.note_text)
+        for index, line in enumerate(displayed_lines(page, self.settings.bindings)):
+            self._label(f"tutorial_line/{index}", line, 226, 478 - 65 * index, 18, THEME.note_text)
+        self._label("tutorial_footer", f"{self.tutorial_index + 1} / {len(tutorial_pages())}   ·   휠·방향키로 넘기기   ·   Enter 다음   ·   ESC 닫기",
+                    225, 126, 15, THEME.note_text)
+
 
 def run_pause(backend, settings, simulation, current_slot=None, initial_page="menu", audio=None):
     """게임 틱을 멈춘 채 메뉴 입력을 처리한다."""
     from .savegame import CampaignSaveError, load_game, save_game
     from .settings_screen import SettingsScreen
 
-    pause = PauseScreen(backend, current_slot)
+    pause = PauseScreen(backend, current_slot, settings=settings)
     pause.page = initial_page
+    pause.tutorial_exit = "resume" if initial_page == "tutorial" else "menu"
     options = None
     pending = None
     pending_action = pending_path = None
@@ -254,6 +295,11 @@ def run_pause(backend, settings, simulation, current_slot=None, initial_page="me
                 action, path = result
                 if action in ("resume", "quit"):
                     return action, None, pause.current_slot
+                if action == "tutorial":
+                    pause.page = "tutorial"
+                    pause.tutorial_index = 0
+                    pause.tutorial_exit = "menu"
+                    continue
                 if action == "settings":
                     options = SettingsScreen(backend, pause.background, settings, audio=audio)
                 elif action in ("save", "save_exit", "load"):
