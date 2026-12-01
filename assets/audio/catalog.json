@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "themes": {
+    "default": {
+      "menu": "music/menu.ogg",
+      "exploration": "music/exploration.ogg",
+      "combat_1": "music/combat_1.ogg",
+      "combat_2": "music/combat_2.ogg",
+      "combat_3": "music/combat_3.ogg"
+    }
+  },
+  "cues": {
+    "music/menu.ogg": {"bpm": 96, "bars": 4},
+    "music/exploration.ogg": {"bpm": 96, "bars": 4},
+    "music/combat_1.ogg": {"bpm": 120, "bars": 4},
+    "music/combat_2.ogg": {"bpm": 120, "bars": 4},
+    "music/combat_3.ogg": {"bpm": 120, "bars": 4}
+  },
+  "sfx": {
+    "shot": {"file": "sfx/shot.wav", "near_m": 3, "max_m": 85, "gain": 0.75, "priority": 9},
+    "shot_suppressed": {"file": "sfx/shot_suppressed.wav", "near_m": 2, "max_m": 35, "gain": 0.55, "priority": 9},
+    "bullet_pass": {"file": "sfx/bullet_pass.wav", "near_m": 0.4, "max_m": 6, "gain": 0.9, "priority": 10},
+    "impact": {"file": "sfx/impact.wav", "near_m": 1, "max_m": 35, "gain": 0.55, "priority": 6},
+    "hurt": {"file": "sfx/hurt.wav", "near_m": 1, "max_m": 20, "gain": 0.75, "priority": 9},
+    "footstep": {"file": "sfx/footstep.wav", "near_m": 1, "max_m": 9, "gain": 0.4, "priority": 2},
+    "explosion": {"file": "sfx/explosion.wav", "near_m": 6, "max_m": 105, "gain": 0.9, "priority": 10},
+    "vehicle": {"file": "sfx/vehicle.wav", "near_m": 4, "max_m": 50, "gain": 0.35, "priority": 3, "loop": true},
+    "alarm": {"file": "sfx/alarm.wav", "near_m": 3, "max_m": 65, "gain": 0.4, "priority": 5, "loop": true},
+    "door": {"file": "sfx/door.wav", "near_m": 2, "max_m": 18, "gain": 0.6, "priority": 4},
+    "inventory": {"file": "sfx/inventory.wav", "spatial": false, "gain": 0.55, "priority": 4},
+    "ui": {"file": "sfx/ui.wav", "spatial": false, "gain": 0.35, "priority": 3},
+    "reload": {"file": "sfx/reload.wav", "near_m": 1, "max_m": 18, "gain": 0.5, "priority": 5}
+  }
+}

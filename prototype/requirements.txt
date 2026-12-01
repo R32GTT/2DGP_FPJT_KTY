@@ -1,6 +1,8 @@
 pico2d==1.5.1
 PySDL2==0.9.17
 PySDL2-DLL==2.32.10
+openal-py==0.1.2
+soundfile==0.13.1
 py_trees==2.6.0
 shapely==2.2.0
 numpy==2.5.5
