@@ -311,7 +311,6 @@ class SettingsScreen:
                 self._label(f"audio_value/{name}", value[:30], 615, center, 16)
                 self._label(f"audio_prev/{name}", "<", 565, center, 19)
                 self._label(f"audio_next/{name}", ">", 954, center, 19)
-            self._label("audio_hint", "music 폴더에 곡을 넣으면 재시작 후 목록에 나타납니다", 310, 115, 14, THEME.muted)
         else:
             pico.draw_rectangle(286, 427, 997, 503, 0, 0, 0, 135, filled=True)
             pico.draw_rectangle(286, 427, 997, 503, *THEME.white, 75)

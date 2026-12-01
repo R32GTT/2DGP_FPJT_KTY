@@ -75,7 +75,9 @@ class AudioController:
         kind, data = event.kind, event.data
         key, position, delay = None, event.position, 0.0
         if kind == "weapon_fired":
-            key = "shot_suppressed" if data.get("suppressed") else "shot"
+            variant = f"shot_{data.get('weapon')}" + ("_suppressed" if data.get("suppressed") else "")
+            key = variant if variant in self.catalog.sfx else (
+                "shot_suppressed" if data.get("suppressed") else "shot")
             position = data.get("muzzle", position)
             self._shots.append(monotonic())
         elif kind == "bullet_pass":
@@ -83,7 +85,8 @@ class AudioController:
             delay = max(0.0, float(data.get("travel_s", 0)))
             self._pressure_at = monotonic()
         elif kind == "impact":
-            key = "impact"
+            variant = f"impact_{data.get('surface')}"
+            key = variant if variant in self.catalog.sfx else "impact"
             delay = max(0.0, float(data.get("travel_s", 0)))
         elif kind == "damaged":
             key = "hurt"
@@ -194,6 +197,7 @@ class _Runtime:
         self.scheduled = []
         self.sequence = 0
         self.music = []
+        self.prefetched = None
         self.music_request = None
         self.last_music_switch = 0.0
         self.loops = {}
@@ -225,6 +229,8 @@ class _Runtime:
             with self.engine.activate():
                 for row in self.music:
                     row["stream"].close()
+                if self.prefetched is not None:
+                    self.prefetched[1].close()
                 for voice in self.loops.values():
                     voice.stop()
                 if self.filter is not None:
@@ -245,10 +251,11 @@ class _Runtime:
             self.voice_priority.clear()
             self.emitters.clear()
             for voice in self.engine.voices:
-                if voice not in [row["stream"] for row in self.music]:
-                    voice.stop()
+                voice.stop()
         elif kind == "scene":
             self.scene = command[1]
+            if self.scene == "game":
+                self.tier = 0
             self._request_music(now, force=True)
         elif kind == "pause":
             self.paused = command[1]
@@ -266,6 +273,9 @@ class _Runtime:
             spec = self.catalog.sfx.get(key)
             if spec is None or key not in self.samples:
                 return
+            if not spec.spatial:
+                self._play_sfx(key, position, floor, immediate=True)
+                return
             distance = 0.0 if immediate or not spec.spatial else math.dist(position, self.listener)
             if spec.spatial and not immediate and (floor != self.floor or distance >= spec.max_m):
                 return
@@ -282,6 +292,9 @@ class _Runtime:
         current = self.music[-1] if self.music else None
         if current is not None and current["path"] == path:
             self.music_request = None
+            if self.prefetched is not None:
+                self.prefetched[1].close()
+                self.prefetched = None
             return
         if self.music_request is not None and self.music_request[0] == path and not force:
             return
@@ -296,19 +309,41 @@ class _Runtime:
                 due = current["started"] + float(cue.get("offset_s", 0)) + math.ceil(phase / period) * period
             due = min(due, now + 8.0)
         self.music_request = (path, slot, due)
+        if self.prefetched is None or self.prefetched[0] != path:
+            if self.prefetched is not None:
+                self.prefetched[1].close()
+                self.prefetched = None
+            try:
+                self.prefetched = (path, self._prepare_music(path))
+            except (OSError, ValueError):
+                self.music_request = None
 
-    def _start_music(self, path, slot, now):
+    def _prepare_music(self, path):
         from openal_py import StreamingSource
         with self.engine.activate() as context:
             stream = StreamingSource.from_file(context, path, chunk_frames=4096,
                                                queue_depth=8, looping=True)
-            stream.source.relative = True
-            stream.source.position = (0.0, 0.0, -1.0)
-            stream.source.rolloff_factor = 0.0
-            if self.filter is not None:
-                stream.source.direct_filter = self.filter
-            stream.source.gain = 0.0
-            stream.play()
+            try:
+                stream.source.relative = True
+                stream.source.position = (0.0, 0.0, -1.0)
+                stream.source.rolloff_factor = 0.0
+                if self.filter is not None:
+                    stream.source.direct_filter = self.filter
+                stream.source.gain = 0.0
+                stream.play()
+                stream.pause()
+                return stream
+            except Exception:
+                stream.close()
+                raise
+
+    def _start_music(self, path, slot, now):
+        if self.prefetched is None or self.prefetched[0] != path:
+            return
+        stream = self.prefetched[1]
+        self.prefetched = None
+        with self.engine.activate():
+            stream.resume()
         for row in self.music:
             row["fade_out"] = now
         self.music.append({"path": path, "slot": slot, "stream": stream,

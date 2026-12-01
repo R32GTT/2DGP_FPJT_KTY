@@ -42,6 +42,7 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
         audio = AudioController(settings)
     audio.set_scene("game")
     audio.bind(simulation)
+    audio_notice_shown = False
     import importlib
     backend = importlib.import_module("pico2d.pico2d")
     renderer = None
@@ -76,6 +77,9 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
 
         while controls.running and (not frames or count < frames):
             started = perf_counter()
+            if audio.error and not audio_notice_shown:
+                simulation.message = f"오디오 재생 불가: {audio.error}"
+                audio_notice_shown = True
             elapsed, previous = min(MAX_SIMULATION_BACKLOG_S, started - previous), started
             actions = controls.poll(camera, respawn_selecting=simulation.respawn_selecting)
             if controls.pause_requested:
@@ -219,6 +223,8 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                             inventory_layout = None
                         continue
                     if controls.inventory_open:
+                        if action in {"item_previous", "item_next", "item_use", "slot_0", "slot_1", "slot_2"}:
+                            audio.play_ui("inventory")
                         inventory_layout = None
                         if action == "item_previous":
                             inventory_cursor = max(0, inventory_cursor - 1)

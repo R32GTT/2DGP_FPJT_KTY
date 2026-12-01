@@ -236,6 +236,7 @@ def run_frontend(*, frames=0):
     open_canvas(pico, *CANVAS_SIZE, sync=True)
     audio = AudioController(settings)
     audio.set_scene("menu")
+    audio_notice_shown = False
     import importlib
     backend = importlib.import_module("pico2d.pico2d")
     screen = MainScreen(backend)
@@ -253,6 +254,9 @@ def run_frontend(*, frames=0):
     try:
         while not frames or count < frames:
             frame_start = perf_counter()
+            if audio.error and not audio_notice_shown:
+                screen.show_notice(f"오디오 재생 불가: {audio.error}")
+                audio_notice_shown = True
             event = sdl2.SDL_Event()
             action = None
             selected_slot = None
