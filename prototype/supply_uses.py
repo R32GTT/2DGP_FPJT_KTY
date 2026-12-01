@@ -49,7 +49,7 @@ def load_supply_uses(path=DATA_PATH):
                 or not math.isfinite(item.weight) or item.weight <= 0
                 or type(item.armor_bonus) is not int or item.armor_bonus < 0
                 or (item.armor_slot is not None and
-                    (type(item.armor_slot) is not int or item.armor_slot not in (0, 1)))
+                    (type(item.armor_slot) is not int or item.armor_slot < 0))
                 or (item.armor_bonus > 0) != (item.armor_slot is not None)
                 or not item.cost or not set(item.cost) <= set(RESOURCE_TYPES)
                 or any(type(amount) is not int or amount <= 0 for amount in item.cost.values())):

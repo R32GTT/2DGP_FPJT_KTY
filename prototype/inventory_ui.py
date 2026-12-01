@@ -1,11 +1,17 @@
 """가방 화면과 입력이 공유하는 고정 영역 및 항목 배치."""
 
 from dataclasses import dataclass
+import json
 import math
+from pathlib import Path
 
 from .inventory import AMMO_CRATE, C4, MULTITOOL, weapon_slots
 from .interactions import nearby_facility
 from .supply_uses import AMMO_USES, EQUIPMENT_USES
+
+
+ARMOR_SLOTS = tuple((row["id"], tuple(row["rect"])) for row in json.loads(
+    (Path(__file__).parent / "data/inventory_armor_slots.json").read_text(encoding="utf-8")))
 
 
 @dataclass(frozen=True)
@@ -64,28 +70,27 @@ def build_inventory_layout(inventory, size, bag_scroll=0, floor_scroll=0):
     player, play = inventory.play.player, inventory.play
     slots = []
     weapon_keys = weapon_slots(player.loadout)
-    armor_by_slot = {slot: [gear for gear in EQUIPMENT_USES.values() if gear.armor_slot == slot]
-                     for slot in (0, 1)}
-    for index, rect in enumerate(((left + 68, top + 72, left + 122, top + 126),
-                                  (left + 54, top + 144, left + 144, top + 286),
-                                  (left + 32, top + 330, left + 172, top + 383),
-                                  (left + 32, top + 397, left + 172, top + 450),
-                                  (left + 205, top + 360, left + 300, top + 411))):
-        if index < 2:
-            candidates = armor_by_slot[index]
-            gear = next((item for item in candidates if player.armor_equipment.get(item.id)),
-                        next((item for item in candidates if inventory.carried.get(item.id)),
-                             candidates[0] if candidates else None))
-            if gear is not None:
-                equipped = bool(player.armor_equipment.get(gear.id))
-                held = bool(inventory.carried.get(gear.id))
-                slots.append(InventoryEntry("armor", (gear.id,), rect, gear.name,
-                                            ("착용 중 · 클릭하여 해제" if equipped else
-                                             "가방에 있음 · 클릭하여 착용" if held else "미착용",),
-                                            ("unequip_armor" if equipped else "equip_armor", gear.id)
-                                            if equipped or held else (), active=equipped))
-            continue
-        weapon_slot = index - 2
+    armor_by_slot = {slot_id: [] for slot_id, _ in ARMOR_SLOTS}
+    for gear in EQUIPMENT_USES.values():
+        if gear.armor_slot is not None:
+            armor_by_slot[gear.armor_slot].append(gear)
+    for slot_id, offsets in ARMOR_SLOTS:
+        rect = (left + offsets[0], top + offsets[1], left + offsets[2], top + offsets[3])
+        candidates = armor_by_slot[slot_id]
+        gear = next((item for item in candidates if player.armor_equipment.get(item.id)),
+                    next((item for item in candidates if inventory.carried.get(item.id)),
+                         candidates[0] if candidates else None))
+        if gear is not None:
+            equipped = bool(player.armor_equipment.get(gear.id))
+            held = bool(inventory.carried.get(gear.id))
+            slots.append(InventoryEntry("armor", (gear.id,), rect, gear.name,
+                                        ("착용 중 · 클릭하여 해제" if equipped else
+                                         "가방에 있음 · 클릭하여 착용" if held else "미착용",),
+                                        ("unequip_armor" if equipped else "equip_armor", gear.id)
+                                        if equipped or held else (), active=equipped))
+    for weapon_slot, rect in enumerate(((left + 32, top + 330, left + 172, top + 383),
+                                        (left + 32, top + 397, left + 172, top + 450),
+                                        (left + 205, top + 360, left + 300, top + 411))):
         key = weapon_keys[weapon_slot]
         weapon = player.loadout.get(key) if key else None
         slots.append(InventoryEntry("slot", (weapon_slot,), rect,
