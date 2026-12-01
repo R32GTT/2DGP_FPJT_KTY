@@ -40,6 +40,11 @@ class OperationNote:
     observed_position: tuple[float, float] | None = None
 
 
+def _show_intel_notice(play, message, *, success=False):
+    play.message = message
+    play.intel_notice = (message, play.time + 4, success)
+
+
 def assign_enemy_document(play, actor):
     """전투 불능 시점에 해당 병사가 알 법한 지역 작전 하나를 문서로 고정한다."""
     if not play.world.campaign_map or actor.id in play.enemy_documents:
@@ -125,7 +130,7 @@ def collect(play, *, site=None, truck=None):
         return
     player, world = play.player, play.world
     if play.time < player.blinded_until:
-        play.message = "확인할 수 있는 작전 기록이나 차량이 없습니다"
+        _show_intel_notice(play, "시야가 흐려 기록을 확인할 수 없음")
         return
     state = play.campaign.simulation.state
     explicit_site = site is not None
@@ -138,6 +143,8 @@ def collect(play, *, site=None, truck=None):
         key = site["campaign_id"]
         departures = {event.operation_id: event.time for event in state.events if event.kind == "depart"}
         count = 0
+        new_count = 0
+        first_kind = None
         for operation in state.active_operations():
             endpoints = (state.facilities.get(name) for name in (operation.origin_id, operation.destination_id))
             regional = any(item is not None and item.region_id == state.facilities[key].region_id for item in endpoints)
@@ -146,6 +153,7 @@ def collect(play, *, site=None, truck=None):
                     and not (site["kind"] == "comms" and regional)):
                 continue
             note = play.operation_notes.get(operation.id, OperationNote(operation.id))
+            new_count += note.source is None or note.source.startswith("enemy:")
             quantity = None
             if operation.kind in TROOP_TRANSPORTS | QRF_OPERATIONS:
                 quantity = sum(state.units[uid].soldiers for uid in operation.unit_ids)
@@ -160,28 +168,32 @@ def collect(play, *, site=None, truck=None):
                 departure_at=operation.departed_at if departed else departures.get(operation.id),
                 route=tuple(operation.route), quantity=quantity,
                 cargo=tuple((name, amount) for name, amount in cargo.items() if amount))
+            if first_kind is None:
+                first_kind = OPERATION_NAMES[operation.kind]
             count += 1
         if count:
             refresh_intelligence_view(play)
-            play.message = f"작전 기록 {count}건 확보 · 정보 노트에서 확인"
+            remainder = f" 외 {count - 1}건" if count > 1 else ""
+            _show_intel_notice(play, f"정보 {'확보' if new_count else '갱신'} · {first_kind}{remainder}",
+                               success=True)
             return
         if explicit_site:
-            play.message = "이 단말에 현재 확인할 작전 기록이 없습니다"
+            _show_intel_notice(play, "이 단말에 현재 작전 기록이 없음")
             return
     elif explicit_site:
-        play.message = "이 단말의 작전 기록을 확인할 수 없습니다"
+        _show_intel_notice(play, "이 단말의 작전 기록을 확인할 수 없음")
         return
 
     if player.position.floor != 0:
-        play.message = "확인할 수 있는 작전 기록이나 차량이 없습니다"
+        _show_intel_notice(play, "근처에 확인할 작전 기록이나 차량이 없음")
         return
     nearby = (truck,) if truck is not None else _observed_trucks(play)
     if not nearby or truck is not None and truck not in _observed_trucks(play):
-        play.message = "확인할 수 있는 작전 기록이나 차량이 없습니다"
+        _show_intel_notice(play, "근처에 확인할 작전 기록이나 차량이 없음")
         return
     truck = min(nearby, key=lambda item: (math.dist(player.xy, (item.x, item.y)), item.id))
     _record_truck(play, truck)
-    play.message = "차량 관측 위치 기록 · 정보 노트에서 확인"
+    _show_intel_notice(play, "차량의 마지막 위치를 정보 노트에 기록", success=True)
 
 
 def refresh_intelligence_view(play):

@@ -109,6 +109,24 @@ class HUD:
             self.label(f"context_row/{offset}", label, 12, TEXT if index == selected else THEME.muted)
             self.text(f"context_row/{offset}", left + 10, y)
 
+    def _draw_intel_notice(self, simulation, camera):
+        notice = getattr(simulation, "intel_notice", None)
+        if notice is None or simulation.time >= notice[1]:
+            return
+        message, _, success = notice
+        width, height = min(360, camera.width - 32), 52
+        left = (camera.width - width) / 2
+        top = camera.height - 76
+        pico.draw_rectangle(left, top - height, left + width, top, *PANEL, 175, filled=True)
+        pico.draw_rectangle(left, top - height, left + width, top,
+                            *(THEME.note_edge if success else PANEL_EDGE), 175)
+        self.label("intel_notice", message, 14, THEME.note_text if success else THEME.muted)
+        self.text("intel_notice", left + 12, top - 19)
+        hint = (f"{binding_name(self.bindings['intel'])} · 정보 노트 열기" if success else
+                "다른 기록이나 수송을 찾아보세요")
+        self.label("intel_notice_hint", hint, 12, THEME.muted)
+        self.text("intel_notice_hint", left + 12, top - 39)
+
     def _draw_map_background(self, world, left, top, width, height):
         if world.map_background_path is None:
             return False
@@ -628,6 +646,8 @@ class HUD:
                                 *ACCENT, filled=True)
         if context_options and not (map_open or inventory_view is not None or paused):
             self._draw_context_actions(camera, context_options, context_index)
+        if not (map_open or inventory_view is not None or paused):
+            self._draw_intel_notice(simulation, camera)
         if (debug or minimap_open) and not map_open and inventory_view is None:
             self._minimap(simulation, camera, debug, seen_enemies)
         if map_open:
