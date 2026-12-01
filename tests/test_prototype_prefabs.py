@@ -17,6 +17,7 @@ class FacilityPrefabTests(unittest.TestCase):
         source = json.loads(SCENE.read_text(encoding="utf-8"))
         directory = SCENE.parents[1] / "data/prefabs"
         definitions = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(directory.glob("*.json"))]
+        definitions = [row for row in definitions if row["kind"] != "poi"]
         self.assertEqual({row["kind"] for row in definitions},
                          {"safehouse", "hq", "comms", "warehouse", "garrison", "sam"})
         for definition in definitions:

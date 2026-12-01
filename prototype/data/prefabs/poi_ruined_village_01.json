@@ -1,0 +1,245 @@
+{
+  "format": "revenant.facility_prefab.v1",
+  "id": "poi_ruined_village_01",
+  "version": 1,
+  "name": "망가진 마을",
+  "kind": "poi",
+  "region_sizes": [
+    "small",
+    "medium",
+    "large",
+    "xlarge"
+  ],
+  "bounds": [
+    -21.0,
+    -18.0,
+    42,
+    36
+  ],
+  "terminal_node": "archive",
+  "connectors": {
+    "vehicle": {
+      "position": [
+        0,
+        18.0
+      ],
+      "direction": [
+        0,
+        1
+      ],
+      "width_m": 3,
+      "node": "entry"
+    },
+    "pedestrian": {
+      "position": [
+        0,
+        18.0
+      ],
+      "direction": [
+        0,
+        1
+      ],
+      "width_m": 3,
+      "node": "entry"
+    }
+  },
+  "layers": [],
+  "lights": [],
+  "colliders": [
+    {
+      "id": "home_west_north",
+      "rect": [
+        -20,
+        -15,
+        9,
+        2
+      ],
+      "kind": "wall",
+      "material": "concrete"
+    },
+    {
+      "id": "home_west_side",
+      "rect": [
+        -20,
+        -15,
+        2,
+        10
+      ],
+      "kind": "wall",
+      "material": "concrete"
+    },
+    {
+      "id": "home_west_rubble",
+      "rect": [
+        -16,
+        -7,
+        4,
+        2
+      ],
+      "kind": "cover",
+      "material": "concrete"
+    },
+    {
+      "id": "home_east_north",
+      "rect": [
+        11,
+        -14,
+        10,
+        2
+      ],
+      "kind": "wall",
+      "material": "concrete"
+    },
+    {
+      "id": "home_east_side",
+      "rect": [
+        19,
+        -14,
+        2,
+        9
+      ],
+      "kind": "wall",
+      "material": "concrete"
+    },
+    {
+      "id": "home_east_rubble",
+      "rect": [
+        12,
+        -7,
+        4,
+        2
+      ],
+      "kind": "cover",
+      "material": "concrete"
+    },
+    {
+      "id": "shop_west",
+      "rect": [
+        -19,
+        7,
+        2,
+        9
+      ],
+      "kind": "wall",
+      "material": "concrete"
+    },
+    {
+      "id": "shop_south",
+      "rect": [
+        -19,
+        14,
+        9,
+        2
+      ],
+      "kind": "wall",
+      "material": "concrete"
+    },
+    {
+      "id": "shop_rubble",
+      "rect": [
+        -13,
+        8,
+        3,
+        2
+      ],
+      "kind": "cover",
+      "material": "wood"
+    },
+    {
+      "id": "hall_east",
+      "rect": [
+        18,
+        6,
+        2,
+        10
+      ],
+      "kind": "wall",
+      "material": "concrete"
+    },
+    {
+      "id": "hall_south",
+      "rect": [
+        10,
+        14,
+        10,
+        2
+      ],
+      "kind": "wall",
+      "material": "concrete"
+    },
+    {
+      "id": "hall_rubble",
+      "rect": [
+        12,
+        8,
+        3,
+        2
+      ],
+      "kind": "cover",
+      "material": "wood"
+    },
+    {
+      "id": "wreck",
+      "rect": [
+        -5,
+        -2,
+        3,
+        2
+      ],
+      "kind": "cover",
+      "material": "metal"
+    },
+    {
+      "id": "archive_box",
+      "rect": [
+        2,
+        -8,
+        1.2,
+        1.2
+      ],
+      "kind": "rack",
+      "material": "metal"
+    }
+  ],
+  "navigation": {
+    "entry": [
+      0,
+      18.0
+    ],
+    "center": [
+      0,
+      0
+    ],
+    "rear": [
+      0,
+      -16.0
+    ],
+    "west": [
+      -18.0,
+      0
+    ],
+    "east": [
+      18.0,
+      0
+    ],
+    "archive": [
+      4.2,
+      -7.4
+    ]
+  },
+  "navigation_edges": [
+    [
+      "entry",
+      "center"
+    ],
+    [
+      "center",
+      "rear"
+    ],
+    [
+      "center",
+      "archive"
+    ]
+  ],
+  "guard_posts": []
+}

@@ -42,7 +42,9 @@ def generation_catalog(prefab_versions):
     catalog = {}
     for path, definition in available.items():
         try:
-            valid = definition["kind"] in SITE_SIZES and generation_usable(definition)
+            if definition["kind"] not in SITE_SIZES:
+                continue
+            valid = generation_usable(definition)
             if valid:
                 expand_instances({"layers": [], "colliders": [], "navigation": {},
                                   "navigation_edges": [],

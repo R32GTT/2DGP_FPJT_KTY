@@ -11,6 +11,7 @@ from .interactions import _reachable_terminal, use_facility
 from .inventory import C4, MULTITOOL, CARGO_ITEMS, PICKUP_REACH
 from .intelligence import (ENEMY_DOCUMENT_REACH, collect as collect_intel,
                            collect_enemy_document)
+from .poi import collect as collect_poi
 
 
 DATA_PATH = Path(__file__).parent / "data/context_actions.json"
@@ -65,6 +66,12 @@ def nearby_actions(play):
             and all(math.dist(point, charge) >= 1.5 for charge in play.road_charges)):
         actions.append(ContextAction(("road_charge",), labels["road_charge"], "road_charge", None))
     state = play.campaign.simulation.state
+    for site in play.poi_sites.values():
+        if (site["id"] not in play.poi_completed
+                and _reachable_terminal(world, point, site["position"], 1.8)):
+            mission = site["mission"]
+            actions.append(ContextAction(("poi_intel", site["id"]),
+                                         f"{mission['name']} · {mission['label']}", "poi_intel", site))
     for site in world.facilities:
         if _reachable_terminal(world, point, site["terminal"], 1.8):
             facility = state.facilities.get(site["campaign_id"])
@@ -146,6 +153,8 @@ def execute(play, action):
         play.message = "차량에서 내림" if play.transports.exit_player() else "차량을 멈춘 뒤 내릴 수 있음"
     elif action.kind == "intel":
         collect_intel(play, site=action.target)
+    elif action.kind == "poi_intel":
+        collect_poi(play, action.target)
     elif action.kind == "vehicle_intel":
         collect_intel(play, truck=action.target)
     elif action.kind == "enemy_document":

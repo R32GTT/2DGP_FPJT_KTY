@@ -148,6 +148,42 @@
         {"id": "power_unit", "rect": [-8.8, 5.4, 1.6, 1.2], "kind": "cover", "material": "metal"},
         {"id": "launcher", "rect": [12.4, -9.5, 2.1, 2.1], "kind": "cover", "material": "metal"}
       ]
+    },
+    {
+      "id": "poi_ruined_village_01", "version": 1, "name": "망가진 마을", "kind": "poi",
+      "plan": "ruins", "region_sizes": ["small", "medium", "large", "xlarge"],
+      "yard": [42, 36], "terminal": "archive",
+      "props": [
+        {"id": "home_west_north", "rect": [-20, -15, 9, 2], "kind": "wall", "material": "concrete"},
+        {"id": "home_west_side", "rect": [-20, -15, 2, 10], "kind": "wall", "material": "concrete"},
+        {"id": "home_west_rubble", "rect": [-16, -7, 4, 2], "kind": "cover", "material": "concrete"},
+        {"id": "home_east_north", "rect": [11, -14, 10, 2], "kind": "wall", "material": "concrete"},
+        {"id": "home_east_side", "rect": [19, -14, 2, 9], "kind": "wall", "material": "concrete"},
+        {"id": "home_east_rubble", "rect": [12, -7, 4, 2], "kind": "cover", "material": "concrete"},
+        {"id": "shop_west", "rect": [-19, 7, 2, 9], "kind": "wall", "material": "concrete"},
+        {"id": "shop_south", "rect": [-19, 14, 9, 2], "kind": "wall", "material": "concrete"},
+        {"id": "shop_rubble", "rect": [-13, 8, 3, 2], "kind": "cover", "material": "wood"},
+        {"id": "hall_east", "rect": [18, 6, 2, 10], "kind": "wall", "material": "concrete"},
+        {"id": "hall_south", "rect": [10, 14, 10, 2], "kind": "wall", "material": "concrete"},
+        {"id": "hall_rubble", "rect": [12, 8, 3, 2], "kind": "cover", "material": "wood"},
+        {"id": "wreck", "rect": [-5, -2, 3, 2], "kind": "cover", "material": "metal"},
+        {"id": "archive_box", "rect": [2, -8, 1.2, 1.2], "kind": "rack", "material": "metal"}
+      ],
+      "markers": {"archive": [4.2, -7.4]}
+    },
+    {
+      "id": "poi_elite_meeting_01", "version": 1, "name": "고위직 회합 시설", "kind": "poi",
+      "region_sizes": ["small", "medium", "large", "xlarge"],
+      "yard": [30, 28], "building": [22, 18], "main_door": 2.2, "rear_door": 1.8,
+      "colors": {"yard": [86, 91, 78], "front": [138, 137, 123], "rear": [113, 124, 119]},
+      "terminal": "east_north", "markers": {"meeting_files": [6, -4.5]},
+      "props": [
+        {"id": "conference_table", "rect": [-9.2, -6.8, 2.8, 1.6], "kind": "desk", "material": "wood"},
+        {"id": "records", "rect": [8, -7.2, 1.4, 1.5], "kind": "rack", "material": "metal"},
+        {"id": "reception", "rect": [-8.8, 5.4, 2, 1.1], "kind": "desk", "material": "wood"},
+        {"id": "rear_cover", "rect": [8, 5.2, 1.5, 1.5], "kind": "cover", "material": "wood"}
+      ],
+      "poi_guards": ["front_yard", "corridor_front", "east_north"], "guard_weapon": "ar_a"
     }
   ]
 }

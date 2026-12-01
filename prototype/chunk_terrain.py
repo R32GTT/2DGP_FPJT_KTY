@@ -28,7 +28,10 @@ class ChunkTerrain:
             self.soil = _density(self.seed, 'world-soil', extent)
         self.reserved = prep(union_all([road_surface(data['road_network']).buffer(1.8)] +
                              [box(x, y, x + w, y + h) for x, y, w, h in
-                              (site['reserved'] for site in data['planned_facilities'])]))
+                              (site['reserved'] for site in data['planned_facilities'])] +
+                             [box(*poi['rect'][:2], poi['rect'][0] + poi['rect'][2],
+                                  poi['rect'][1] + poi['rect'][3])
+                              for poi in data.get('poi_instances', ())]))
         # 후보만 제한적으로 캐시한다. 방문했던 청크의 상세 데이터는 보유하지 않는다.
         self.candidate = lru_cache(maxsize=4096)(self._candidate)
 

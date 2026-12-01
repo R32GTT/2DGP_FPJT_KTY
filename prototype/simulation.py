@@ -26,6 +26,7 @@ from .intelligence import assign_enemy_document, observe_visible, refresh_intell
 from .lighting import Light, OPTICS_MODES, actor_optics, beam_end, incident_light, sky_at
 from .perception import SIGHT_RANGE
 from .player_issue import issued_weapon, load_player_issue
+from .poi import sites as poi_sites
 from .roster import CampaignRoster
 from .supply_uses import AMMO_USES
 from .supply_stacks import build_containers, build_stacks, nearby_stack
@@ -60,6 +61,8 @@ class PlaySimulation:
                  world_root=None, initial_position=None):
         self.world = World(scene, world_root=world_root, initial_position=initial_position)
         self.facilities_by_id = {site["id"]: site for site in self.world.facilities}
+        self.poi_sites = poi_sites(self.world)
+        self.poi_completed = set()
         self.supply_containers = build_containers(self.world)
         self.supply_stacks = build_stacks(self.world, self.supply_containers)
         stock_centers = {site: (stock["rect"][0] + stock["rect"][2] / 2,

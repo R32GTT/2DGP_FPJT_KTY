@@ -26,7 +26,7 @@ SCENE = Path(__file__).resolve().parents[1] / "prototype/scenarios/two_region_ca
 class ContextActionTests(TestCase):
     def test_enemy_document_search_reveals_partial_route_once_and_survives_save(self):
         play = PlaySimulation(generate_world(42, region_count=2))
-        actor = play.guards[0]
+        actor = next(guard for guard in play.guards if guard.source_unit)
         actor.hp = 0
         play.events.emit("killed", play.time, actor)
         play._dispatch()

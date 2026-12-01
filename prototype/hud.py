@@ -1030,6 +1030,15 @@ class HUD:
         detail_bottom, detail_top = 74, card_bottom - 12
         notes = sorted_notes(simulation)
         state = simulation.campaign.simulation.state
+        revealed = {site["mission"].get("reveal") for site in simulation.poi_sites.values()
+                    if site["id"] in simulation.poi_completed}
+        for site in simulation.poi_sites.values():
+            if (not site["mission"].get("visible_initially", False)
+                    and site["mission"]["id"] not in revealed
+                    and site["id"] not in simulation.poi_completed):
+                continue
+            x, y = point(*site["position"])
+            pico.draw_rectangle(x - 6, y - 6, x + 6, y + 6, *ACCENT, filled=True)
         if notes:
             index = min(index, len(notes) - 1)
             selected = notes[index]
@@ -1057,6 +1066,13 @@ class HUD:
                             *ACCENT, 90, filled=True)
         self.label("intel_title", "정보 노트", 22, THEME.note_text)
         self.text("intel_title", left + 38, card_top - 36)
+        for offset, site in enumerate(simulation.poi_sites.values()):
+            status = "완료" if site["id"] in simulation.poi_completed else "수색 필요"
+            known = (site["mission"].get("visible_initially", False)
+                     or site["mission"]["id"] in revealed or site["id"] in simulation.poi_completed)
+            name = site["mission"]["name"] if known else "미확인 시설"
+            self.label(f"poi_mission/{offset}", f"{name} · {status if known else '단서 필요'}", 12, THEME.note_text)
+            self.text(f"poi_mission/{offset}", left + 38, card_bottom + 18 + offset * 19)
         pico.draw_rectangle(left + 17, card_top - 58, right - 17, card_top - 57,
                             *THEME.note_edge, 155, filled=True)
         if not notes:
@@ -1094,10 +1110,10 @@ class HUD:
         if note.source:
             names = {site["campaign_id"]: site["name"] for site in simulation.world.facilities}
             names.update({state.source.id: "외부 보급원", "external_front": "외부 전선"})
-            if note.source.startswith("enemy:"):
+            if note.source.startswith(("enemy:", "poi:")):
                 details.extend((f"목적지  {names.get(op.destination_id, op.destination_id)}",
                                 f"확인한 경로  {max(0, len(note.route) - 1)}구간",
-                                f"적 소지 문서  {world_clock(note.recorded_at)}"))
+                                f"{'POI 현장 문서' if note.source.startswith('poi:') else '적 소지 문서'}  {world_clock(note.recorded_at)}"))
             else:
                 details.extend((f"출발지  {names[op.origin_id]}", f"목적지  {names[op.destination_id]}"))
                 if note.departure_at is not None:

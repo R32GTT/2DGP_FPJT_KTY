@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "missions": [
+    {"id": "village_records", "name": "망가진 마을의 기록", "prefab": "poi_ruined_village_01",
+     "label": "주민 기록 수색", "visible_initially": true, "reveal": "elite_meeting", "operation_kinds": []},
+    {"id": "elite_meeting", "name": "회합 시설의 작전 문서", "prefab": "poi_elite_meeting_01",
+     "label": "회합 문서 확보", "operation_kinds": ["supply", "export", "qrf", "motor_qrf", "recapture"]}
+  ]
+}

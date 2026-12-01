@@ -134,7 +134,8 @@ def expand_instances(scene, root):
              "navigation": dict(scene["navigation"]),
              "navigation_edges": list(scene["navigation_edges"]),
              "search_areas": dict(scene.get("search_areas", {})),
-             "search_layouts": dict(scene.get("search_layouts", {}))}
+             "search_layouts": dict(scene.get("search_layouts", {})),
+             "guards": list(scene.get("guards", ()))}
     definitions = {}
     search_bakes = {}
     tactical_bakes = {}
@@ -200,6 +201,12 @@ def expand_instances(scene, root):
             dx, dy = rotate(post["facing"], placement.turns)
             route = [scene["navigation"][prefix + key] for key in post["route"]]
             guard_posts.append((route, math.atan2(dy, dx)))
+        if definition["kind"] == "poi":
+            for index, key in enumerate(definition.get("poi_guards", ())):
+                scene["guards"].append({"id": f"{row['id']}/guard/{index}",
+                                        "position": scene["navigation"][prefix + key],
+                                        "patrol": guard_posts[min(index + 1, len(guard_posts) - 1)][0],
+                                        "weapon": definition["guard_weapon"]})
         stock = definition.get("stock_container")
         scene["placed_prefabs"].append({"id": row["id"], "prefab_id": definition["id"],
                                        "version": definition["version"], "kind": definition["kind"],

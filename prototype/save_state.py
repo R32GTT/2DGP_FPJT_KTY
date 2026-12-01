@@ -101,6 +101,7 @@ def capture(play):
                        "priority": asdict(brain.search.priority_cue) if brain.search.priority_cue else None}
     return {"runtime": {key: getattr(play, key) for key in RUNTIME}, "player": actor_state(play.player),
             "operation_notes": [vars(note) for note in play.operation_notes.values()],
+            "poi_completed": sorted(play.poi_completed),
             "enemy_documents": play.enemy_documents,
             "respawn_site_id": play.respawn_site_id,
             "alarms": {key: asdict(alarm) for key, alarm in play.alarms.items() if alarm.until > play.time},
@@ -139,6 +140,13 @@ def restore(play, row):
     if not math.isfinite(play.time) or int(play.time + 1e-8) != state.world_time:
         raise ValueError("현장·캠페인 시각 불일치")
     play.operation_notes = restore_notes(state, row["operation_notes"])
+    if any(note.source.startswith("poi:") and note.source[4:] not in play.poi_sites
+           for note in play.operation_notes.values() if note.source):
+        raise ValueError("잘못된 POI 정보 출처")
+    completed = row.get("poi_completed", ())
+    if not isinstance(completed, list) or not set(completed) <= set(play.poi_sites) or len(completed) != len(set(completed)):
+        raise ValueError("잘못된 POI 임무 상태")
+    play.poi_completed = set(completed)
     refresh_intelligence_view(play)
     for key, saved in row.get("alarms", {}).items():
         position, until = tuple(saved["position"]), saved["until"]
@@ -169,10 +177,14 @@ def restore(play, row):
                             for actor_id, document in documents.items()}
     if len(roster.by_id) != len(roster.actors) or set(row["brains"]) != set(roster.by_id):
         raise ValueError("중복 병사 또는 AI 상태 누락")
+    authored = {guard["id"] for guard in play.world.data.get("guards", ())}
     for actor in roster.actors:
-        if (actor.source_unit not in state.units or type(actor.member) is not int or actor.member < 0
-                or actor.id != f"{actor.source_unit}:{actor.member}" or actor.home_node not in state.nodes):
-            raise ValueError("캠페인 병사 참조 불일치")
+        if actor.source_unit:
+            if (actor.source_unit not in state.units or type(actor.member) is not int or actor.member < 0
+                    or actor.id != f"{actor.source_unit}:{actor.member}" or actor.home_node not in state.nodes):
+                raise ValueError("캠페인 병사 참조 불일치")
+        elif actor.id not in authored or actor.member != -1:
+            raise ValueError("현장 병사 참조 불일치")
     roster.index_members()
     roster.spawns = {key: tuple(point) for key, point in row["roster"]["spawns"].items()}
     roster.local_deaths, roster.seated_deaths = (set(row["roster"][key]) for key in ("deaths", "seated_deaths"))

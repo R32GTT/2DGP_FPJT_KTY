@@ -16,6 +16,8 @@ ROOM_DOOR_WIDTH = 1.8
 
 
 def compile_layout(layout):
+    if layout.get("plan") == "ruins":
+        return compile_ruins(layout)
     yard_width, yard_height = layout["yard"]
     width, height = layout["building"]
     left, right = -width / 2, width / 2
@@ -163,8 +165,32 @@ def compile_layout(layout):
         ],
         "colliders": colliders, "navigation": nodes, "navigation_edges": edges,
         "guard_posts": guard_posts,
+        **({"poi_guards": layout["poi_guards"]} if layout.get("poi_guards") else {}),
+        **({"guard_weapon": layout["guard_weapon"]} if layout.get("guard_weapon") else {}),
         **({"stock_container": {"rect": stock["rect"], "access_node": "stock_access"}}
            if stock else {}),
+    }
+
+
+def compile_ruins(layout):
+    width, height = layout["yard"]
+    nodes = {"entry": [0, height / 2], "center": [0, 0], "rear": [0, -height / 2 + 2],
+             "west": [-width / 2 + 3, 0], "east": [width / 2 - 3, 0],
+             **layout["markers"]}
+    return {
+        "format": "revenant.facility_prefab.v1", "id": layout["id"],
+        "version": layout["version"], "name": layout["name"], "kind": layout["kind"],
+        "region_sizes": layout["region_sizes"], "bounds": [-width / 2, -height / 2, width, height],
+        "terminal_node": layout["terminal"],
+        "connectors": {"vehicle": {"position": nodes["entry"], "direction": [0, 1],
+                                    "width_m": 3, "node": "entry"},
+                       "pedestrian": {"position": nodes["entry"], "direction": [0, 1],
+                                      "width_m": 3, "node": "entry"}},
+        "layers": [], "lights": [], "colliders": layout["props"],
+        "navigation": nodes,
+        "navigation_edges": [["entry", "center"], ["center", "rear"],
+                             ["center", layout["terminal"]]],
+        "guard_posts": []
     }
 
 

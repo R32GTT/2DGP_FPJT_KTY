@@ -245,16 +245,17 @@ def restore_notes(state, rows):
                                 "cargo": tuple(tuple(item) for item in row.get("cargo", ())),
                                 "observed_position": tuple(point) if point is not None else None})
         op = state.operations[note.operation_id]
-        enemy_source = (isinstance(note.source, str) and note.source.startswith("enemy:")
-                        and len(note.source) > len("enemy:"))
-        source = state.facilities.get(note.source) if note.source is not None and not enemy_source else None
+        field_source = (isinstance(note.source, str) and
+                        (note.source.startswith("enemy:") and len(note.source) > 6
+                         or note.source.startswith("poi:") and len(note.source) > 4))
+        source = state.facilities.get(note.source) if note.source is not None and not field_source else None
         endpoints = (state.facilities.get(name) for name in (op.origin_id, op.destination_id))
         regional_source = (source is not None and "communication" in source.capabilities
                            and any(item is not None and item.region_id == source.region_id for item in endpoints))
         if (note.operation_id in result or type(note.departed) is not bool
-                or note.source is not None and (source is None and not enemy_source
+                or note.source is not None and (source is None and not field_source
                                                 or note.source not in {op.origin_id, op.destination_id}
-                                                and not regional_source and not enemy_source)
+                                                and not regional_source and not field_source)
                 or any(type(value) is not int or not 0 <= value <= state.world_time
                        for value in (note.recorded_at, note.observed_at) if value is not None)
                 or note.departure_at is not None and (type(note.departure_at) is not int or note.departure_at < 0)

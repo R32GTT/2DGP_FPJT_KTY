@@ -13,6 +13,7 @@ from .generation import (
     road_records, site_colliders, site_instances, site_layers,
 )
 from .geometry import Rect
+from .poi import DATA_PATH as POI_DATA_PATH, place_pois
 from .road_generation import validate_roads
 from .road_visuals import road_layers
 from .site_planning import REGION_PROFILES, LayoutUnavailable, plan_sites
@@ -103,7 +104,8 @@ def generate_world(seed=42, *, region_count=1, version=WORLD_VERSION, region_ver
     if world_root is None:
         return _build_world(settings, catalog, basic)
     root = Path(world_root)
-    key = sha256(json_bytes([WORLD_CACHE_VERSION, LAYOUT_VERSION, basic, settings, catalog])).hexdigest()
+    key = sha256(json_bytes([WORLD_CACHE_VERSION, LAYOUT_VERSION, basic, settings, catalog,
+                            sha256(POI_DATA_PATH.read_bytes()).hexdigest()])).hexdigest()
     recipe = root / "recipes" / f"{key}.json.gz"
     try:
         cached_id = json.loads(read_bytes(recipe, 128))
@@ -179,6 +181,8 @@ def _assemble_world(settings, plans, catalog, attempt=0, *, basic=False):
         validate_roads(network, sites, bounds, site_colliders(sites, catalog))
     except ValueError as error:
         raise LayoutUnavailable(f"월드 도로 연결 조건 불충족: {error}") from error
+    poi_instances = place_pois(settings["seed"], regions, sites, network, bounds,
+                               root=Path(__file__).resolve().parent.parent)
     sizes, importances = settings["region_sizes"], settings["region_importances"]
     profile = "지역별 설정" if len(set(sizes)) > 1 or len(set(importances)) > 1 else f"{sizes[0]} · {importances[0]}"
     spawn = next(site["position"] for site in sites if site["kind"] == "safehouse")
@@ -191,4 +195,5 @@ def _assemble_world(settings, plans, catalog, attempt=0, *, basic=False):
             "navigation_edges": list(network["edges"]), "campaign_entry": network["terminals"]["entry/0"],
             "campaign_exit": network["terminals"]["entry/1"], "player_spawn": spawn, "safehouse_spawn": spawn,
             "interaction_markers": False, "player_weapons": [], "guards": [], "facilities": [], "colliders": [],
-            "prefab_instances": site_instances(sites, network), "layers": site_layers(sites) + list(road_layers(network))}
+            "prefab_instances": site_instances(sites, network) + poi_instances,
+            "poi_instances": poi_instances, "layers": site_layers(sites) + list(road_layers(network))}
