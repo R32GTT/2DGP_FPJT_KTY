@@ -962,10 +962,9 @@ class HUD:
         pico.draw_rectangle(left + 17, card_top - 58, right - 17, card_top - 57,
                             *THEME.note_edge, 155, filled=True)
         if not notes:
-            intel_key = binding_name(self.bindings["collect_intel"])
             self.label("intel_empty", "기록된 정보 없음", 16, THEME.note_text)
             self.text("intel_empty", left + 40, card_top - 105)
-            self.label("intel_hint", f"창고·HQ 단말 또는 차량 근처에서 {intel_key}", 13, THEME.note_text)
+            self.label("intel_hint", "시설 단말·적 소지 문서·차량 목격으로 확보", 13, THEME.note_text)
             self.text("intel_hint", left + 40, card_top - 139)
             return
         first = min(max(0, index - 3), max(0, len(notes) - 5))
@@ -997,17 +996,22 @@ class HUD:
         if note.source:
             names = {site["campaign_id"]: site["name"] for site in simulation.world.facilities}
             names.update({state.source.id: "외부 보급원", "external_front": "외부 전선"})
-            details.extend((f"출발지  {names[op.origin_id]}", f"목적지  {names[op.destination_id]}"))
-            if note.departure_at is not None:
-                details.append(f"{'출발 확인' if note.departed else '출발 예정'}  {world_clock(note.departure_at)}")
-            if note.quantity is not None:
-                detail = f"야간 장비 {note.quantity}세트" if op.kind == "equipment" else f"병력 {note.quantity}명"
-                details.append(detail)
-            if note.cargo:
-                cargo = [f"{CARGO_ITEMS[name][0]} {amount}" for name, amount in note.cargo]
-                details.extend("화물  " + " · ".join(cargo[offset:offset + 2])
-                               for offset in range(0, len(cargo), 2))
-            details.append(f"{names[note.source]} 기록  {world_clock(note.recorded_at)}")
+            if note.source.startswith("enemy:"):
+                details.extend((f"목적지  {names.get(op.destination_id, op.destination_id)}",
+                                f"확인한 경로  {max(0, len(note.route) - 1)}구간",
+                                f"적 소지 문서  {world_clock(note.recorded_at)}"))
+            else:
+                details.extend((f"출발지  {names[op.origin_id]}", f"목적지  {names[op.destination_id]}"))
+                if note.departure_at is not None:
+                    details.append(f"{'출발 확인' if note.departed else '출발 예정'}  {world_clock(note.departure_at)}")
+                if note.quantity is not None:
+                    detail = f"야간 장비 {note.quantity}세트" if op.kind == "equipment" else f"병력 {note.quantity}명"
+                    details.append(detail)
+                if note.cargo:
+                    cargo = [f"{CARGO_ITEMS[name][0]} {amount}" for name, amount in note.cargo]
+                    details.extend("화물  " + " · ".join(cargo[offset:offset + 2])
+                                   for offset in range(0, len(cargo), 2))
+                details.append(f"{names[note.source]} 기록  {world_clock(note.recorded_at)}")
             hint = opportunity_hints().get(op.kind)
             if hint:
                 details.append(hint)

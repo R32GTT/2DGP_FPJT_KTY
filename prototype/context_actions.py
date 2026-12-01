@@ -9,7 +9,8 @@ from pathlib import Path
 from .geometry import Rect
 from .interactions import _reachable_terminal, use_road_control, use_facility
 from .inventory import C4, MULTITOOL, CARGO_ITEMS, PICKUP_REACH
-from .intelligence import collect as collect_intel
+from .intelligence import (ENEMY_DOCUMENT_REACH, collect as collect_intel,
+                           collect_enemy_document)
 
 
 DATA_PATH = Path(__file__).parent / "data/context_actions.json"
@@ -109,6 +110,13 @@ def nearby_actions(play):
     if (not world.facilities and math.dist(point, world.crate) <= PICKUP_REACH
             and world.geometry.raycast(point, world.crate) is None):
         actions.append(ContextAction(("crate",), labels["crate"], "crate", None))
+    for actor_id in play.enemy_documents:
+        actor = play.roster.by_id.get(actor_id)
+        if (actor is not None and actor.hp <= 0 and actor.position.floor == play.player.position.floor
+                and math.dist(point, actor.xy) <= ENEMY_DOCUMENT_REACH
+                and world.geometry.raycast(point, actor.xy, category="movement") is None):
+            actions.append(ContextAction(("enemy_document", actor_id), labels["enemy_document"],
+                                         "enemy_document", actor_id))
     for truck in play.transports.trucks:
         if (play.player.position.floor == 0 and math.dist(point, (truck.x, truck.y)) <= 6
                 and world.geometry.sight_clear(point, (truck.x, truck.y), floor=0)):
@@ -128,6 +136,8 @@ def execute(play, action):
         collect_intel(play, site=action.target)
     elif action.kind == "vehicle_intel":
         collect_intel(play, truck=action.target)
+    elif action.kind == "enemy_document":
+        collect_enemy_document(play, action.target)
     elif action.kind == "inventory":
         play.inventory.activate_action(action.target)
     elif action.kind == "safehouse_kit":

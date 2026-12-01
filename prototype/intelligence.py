@@ -14,6 +14,7 @@ OPERATION_NAMES = {"supply": "보급 수송", "export": "외부 출하", "repair
                    "redeployment": "병력 재배치", "motor_qrf": "차량 증원", "qrf": "도보 증원", "withdrawal": "철수",
                    "recapture": "지역 탈환"}
 MINIMAP_OBSERVATION_SECONDS = 45
+ENEMY_DOCUMENT_REACH = 1.5
 EFFECTS_PATH = Path(__file__).parent / "data/intel_effects.json"
 
 
@@ -37,6 +38,52 @@ class OperationNote:
     cargo: tuple[tuple[str, int], ...] = ()
     observed_at: int | None = None
     observed_position: tuple[float, float] | None = None
+
+
+def assign_enemy_document(play, actor):
+    """전투 불능 시점에 해당 병사가 알 법한 지역 작전 하나를 문서로 고정한다."""
+    if not play.world.campaign_map or actor.id in play.enemy_documents:
+        return
+    state = play.campaign.simulation.state
+    region = play.world.territory_at(actor.xy)
+    candidates = []
+    for operation in state.active_operations():
+        if operation.kind not in OPERATION_NAMES or operation.phase not in {"loading", "outbound", "unloading", "working"}:
+            continue
+        endpoints = (state.facilities.get(key) for key in (operation.origin_id, operation.destination_id))
+        if not any(site is not None and site.region_id == region for site in endpoints):
+            continue
+        priority = (0 if actor.source_unit in operation.unit_ids else
+                    1 if actor.home_node in operation.route else 2)
+        candidates.append((priority, operation.id))
+    if candidates:
+        operation_id = min(candidates)[1]
+        play.enemy_documents[actor.id] = (operation_id, tuple(state.operations[operation_id].route))
+
+
+def collect_enemy_document(play, actor_id):
+    document = play.enemy_documents.get(actor_id)
+    actor = play.roster.by_id.get(actor_id)
+    if (document is None or actor is None or actor.hp > 0 or play.player.hp <= 0
+            or actor.position.floor != play.player.position.floor
+            or math.dist(play.player.xy, actor.xy) > ENEMY_DOCUMENT_REACH
+            or play.world.geometry.raycast(play.player.xy, actor.xy, category="movement") is not None):
+        return
+    del play.enemy_documents[actor_id]
+    state = play.campaign.simulation.state
+    operation_id, recorded_route = document
+    note = play.operation_notes.get(operation_id, OperationNote(operation_id))
+    if note.source is not None and not note.source.startswith("enemy:"):
+        play.message = "수색 완료 · 이미 확보한 작전 기록"
+        return
+    route = tuple(recorded_route[:max(2, len(note.route) + 1)])
+    if len(route) <= len(note.route) and note.source is not None:
+        play.message = "수색 완료 · 새로운 경로 단서 없음"
+        return
+    play.operation_notes[operation_id] = replace(
+        note, source=note.source or f"enemy:{actor_id}", recorded_at=state.world_time, route=route)
+    refresh_intelligence_view(play)
+    play.message = "적 소지 문서 확보 · 정보 노트에 작전 단서 기록"
 
 
 def _observed_trucks(play):
@@ -186,14 +233,16 @@ def restore_notes(state, rows):
                                 "cargo": tuple(tuple(item) for item in row.get("cargo", ())),
                                 "observed_position": tuple(point) if point is not None else None})
         op = state.operations[note.operation_id]
-        source = state.facilities.get(note.source) if note.source is not None else None
+        enemy_source = (isinstance(note.source, str) and note.source.startswith("enemy:")
+                        and len(note.source) > len("enemy:"))
+        source = state.facilities.get(note.source) if note.source is not None and not enemy_source else None
         endpoints = (state.facilities.get(name) for name in (op.origin_id, op.destination_id))
         regional_source = (source is not None and "communication" in source.capabilities
                            and any(item is not None and item.region_id == source.region_id for item in endpoints))
         if (note.operation_id in result or type(note.departed) is not bool
-                or note.source is not None and (source is None
+                or note.source is not None and (source is None and not enemy_source
                                                 or note.source not in {op.origin_id, op.destination_id}
-                                                and not regional_source)
+                                                and not regional_source and not enemy_source)
                 or any(type(value) is not int or not 0 <= value <= state.world_time
                        for value in (note.recorded_at, note.observed_at) if value is not None)
                 or note.departure_at is not None and (type(note.departure_at) is not int or note.departure_at < 0)

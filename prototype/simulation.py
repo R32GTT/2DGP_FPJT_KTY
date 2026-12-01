@@ -22,7 +22,7 @@ from .interactions import (
 )
 from .geometry import Rect
 from .inventory import AMMUNITION, C4, MULTITOOL, NIGHT_KIT, PICKUP_REACH, FieldInventory, weapon_slots
-from .intelligence import observe_visible, refresh_intelligence_view
+from .intelligence import assign_enemy_document, observe_visible, refresh_intelligence_view
 from .lighting import Light, OPTICS_MODES, actor_optics, beam_end, incident_light, sky_at
 from .perception import SIGHT_RANGE
 from .roster import CampaignRoster
@@ -123,6 +123,7 @@ class PlaySimulation:
         self.guards = self.roster.sync()
         self.events, self.feedback = EventBus(), Feedback()
         self.operation_notes = {}
+        self.enemy_documents = {}
         refresh_intelligence_view(self)
         self.alarms = {}
         authored_lights = {instance["id"]: instance["lights"] for instance in self.world.data.get("placed_prefabs", ())
@@ -264,6 +265,8 @@ class PlaySimulation:
                     self.presence.alert_headquarters(region, point, event.time, key)
             if event.kind == "killed" and event.source in self.roster.by_id:
                 actor = self.roster.by_id[event.source]
+                if "vehicle_id" not in event.data:
+                    assign_enemy_document(self, actor)
                 self.ai.cancel_radio(actor, self.time, "killed")
                 truck = self.transports.driver_shot(actor, event.data.get("vehicle_id"))
                 if truck is None:

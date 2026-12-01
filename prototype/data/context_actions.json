@@ -7,6 +7,7 @@
     "road_open": "{name} · 수송 재개",
     "intel": "{name} · 작전 기록 확인",
     "vehicle_intel": "수송 차량 · 현장 관측 기록",
+    "enemy_document": "적 병사 · 소지 문서 수색",
     "relay": "{name} · 통신 중계기 무력화",
     "sabotage_hand": "{name} · 맨손 파괴",
     "sabotage_multitool": "{name} · 멀티툴 파괴",

@@ -100,6 +100,7 @@ def capture(play):
                        "priority": asdict(brain.search.priority_cue) if brain.search.priority_cue else None}
     return {"runtime": {key: getattr(play, key) for key in RUNTIME}, "player": actor_state(play.player),
             "operation_notes": [vars(note) for note in play.operation_notes.values()],
+            "enemy_documents": play.enemy_documents,
             "respawn_site_id": play.respawn_site_id,
             "alarms": {key: asdict(alarm) for key, alarm in play.alarms.items() if alarm.until > play.time},
             "actors": [actor_state(actor) for actor in roster.actors], "brains": brains,
@@ -149,6 +150,17 @@ def restore(play, row):
     play.world.update_chunks(play.player.xy)
     roster.actors[:] = [restore_actor(actor, play.specs, play.throwables.specs) for actor in row["actors"]]
     roster.by_id = {actor.id: actor for actor in roster.actors}
+    documents = row.get("enemy_documents", {})
+    if (not isinstance(documents, dict) or any(
+            actor_id not in roster.by_id or roster.by_id[actor_id].hp > 0
+            or not isinstance(document, (list, tuple)) or len(document) != 2
+            or not isinstance(document[0], str) or document[0] not in state.operations
+            or not isinstance(document[1], (list, tuple))
+            or any(node not in state.nodes for node in document[1])
+            for actor_id, document in documents.items())):
+        raise ValueError("잘못된 적 소지 문서 상태")
+    play.enemy_documents = {actor_id: (document[0], tuple(document[1]))
+                            for actor_id, document in documents.items()}
     if len(roster.by_id) != len(roster.actors) or set(row["brains"]) != set(roster.by_id):
         raise ValueError("중복 병사 또는 AI 상태 누락")
     for actor in roster.actors:

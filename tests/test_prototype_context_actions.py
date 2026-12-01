@@ -2,6 +2,7 @@
 
 import ctypes
 from pathlib import Path
+import tempfile
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -10,8 +11,10 @@ import sdl2
 from campaign.models import Position
 from prototype.context_actions import execute, nearby_actions
 from prototype.controls import Controls
+from prototype.generated_world import generate_world
 from prototype.inventory import C4, MULTITOOL
 from prototype.intelligence import restore_notes
+from prototype.savegame import load_game, save_game
 from prototype.settings import AppSettings, key
 from prototype.simulation import PlaySimulation
 from prototype.tutorial import displayed_lines, pages
@@ -21,6 +24,29 @@ SCENE = Path(__file__).resolve().parents[1] / "prototype/scenarios/two_region_ca
 
 
 class ContextActionTests(TestCase):
+    def test_enemy_document_search_reveals_partial_route_once_and_survives_save(self):
+        play = PlaySimulation(generate_world(42, region_count=2))
+        actor = play.guards[0]
+        actor.hp = 0
+        play.events.emit("killed", play.time, actor)
+        play._dispatch()
+        self.assertIn(actor.id, play.enemy_documents)
+        play.player.position = Position(actor.position.x, actor.position.y, actor.position.floor)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "field.json.gz"
+            save_game(play, path)
+            restored = load_game(path)
+            action = next(item for item in nearby_actions(restored) if item.kind == "enemy_document")
+            execute(restored, action)
+            self.assertNotIn(actor.id, restored.enemy_documents)
+            self.assertFalse(any(item.kind == "enemy_document" for item in nearby_actions(restored)))
+            note = next(note for note in restored.operation_notes.values() if note.source == f"enemy:{actor.id}")
+            self.assertLessEqual(len(note.route), 2)
+            self.assertFalse(note.cargo)
+            save_game(restored, path)
+            reloaded = load_game(path)
+        self.assertEqual(reloaded.operation_notes[note.operation_id], note)
+
     def test_hq_shows_records_relay_sabotage_and_every_local_inventory_action(self):
         play = PlaySimulation(SCENE)
         site = next(site for site in play.world.facilities if site["kind"] == "hq")
