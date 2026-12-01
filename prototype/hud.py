@@ -84,8 +84,8 @@ class HUD:
         rows = options[start:start + visible]
         width = min(220, camera.width - 24)
         height = 32 + len(rows) * 24
-        left = (camera.width - width) / 2
-        top = (camera.height + height) / 2
+        left = (camera.width - width) / 2 + camera.width * 0.1
+        top = (camera.height + height) / 2 - camera.height * 0.07
         bottom = top - height
         pico.draw_rectangle(left, bottom, left + width, top, *PANEL, 85, filled=True)
         pico.draw_rectangle(left, bottom, left + width, top, *PANEL_EDGE, 105)
