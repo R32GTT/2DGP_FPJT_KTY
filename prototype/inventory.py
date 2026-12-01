@@ -422,7 +422,9 @@ class FieldInventory:
         gear = EQUIPMENT_USES[item_id]
         player = self.play.player
         if (not gear.armor_bonus or not self.carried.get(item_id)
-                or player.armor_equipment.get(item_id) or player.armor_max + gear.armor_bonus > 100):
+                or player.armor_equipment.get(item_id) or player.armor_max + gear.armor_bonus > 100
+                or any(player.armor_equipment.get(other.id) for other in EQUIPMENT_USES.values()
+                       if other.armor_slot == gear.armor_slot)):
             self.play.message = "해당 방어구를 장착할 수 없습니다"
             return
         self._remove(self.carried, item_id, 1)
@@ -430,6 +432,20 @@ class FieldInventory:
         player.armor_max += gear.armor_bonus
         player.armor += gear.armor_bonus
         self.play.message = f"{gear.name} 장착 · 방어력 {player.armor}/{player.armor_max}"
+
+    def unequip_armor(self, item_id):
+        gear = EQUIPMENT_USES[item_id]
+        player = self.play.player
+        if not player.armor_equipment.get(item_id):
+            return
+        if self.bag_weight + gear.weight > BAG_LIMIT + 1e-8:
+            self.play.message = "방어구를 담을 가방 공간이 없습니다"
+            return
+        del player.armor_equipment[item_id]
+        player.armor_max -= gear.armor_bonus
+        player.armor = min(player.armor_max, max(0, player.armor - gear.armor_bonus))
+        self.carried[item_id] = self.carried.get(item_id, 0) + 1
+        self.play.message = f"{gear.name} 해제 · 방어력 {player.armor}/{player.armor_max}"
 
     def _change_part(self, key, equip):
         weapon = self.play.player.weapon
@@ -580,6 +596,8 @@ class FieldInventory:
             self.repair_armor(*args)
         elif kind == "equip_armor":
             self.equip_armor(*args)
+        elif kind == "unequip_armor":
+            self.unequip_armor(*args)
         elif kind == "stash_gun":
             from .interactions import exchange_safehouse_weapon
             self.play.message = exchange_safehouse_weapon(self.play, args[0])
@@ -613,6 +631,10 @@ class FieldInventory:
             if target is None or target.zone == "bag":
                 self.play.switch_weapon(source.key[0])
                 self._change_part(source.key[1], False)
+            return
+        if source.zone == "armor":
+            if target is None or target.zone == "bag":
+                self.activate_action(source.action)
             return
         if source.zone == "slot":
             slot = source.key[0]
@@ -662,6 +684,9 @@ class FieldInventory:
                 return
             if shift or target is not None and target.zone == "floor":
                 self.activate_action(("put", None, key), single=shift)
+            elif target is not None and target.zone == "armor":
+                if key == target.key[0]:
+                    self.equip_armor(key)
             elif target is not None and target.zone == "slot" and target.key[0] in (0, 1, 2):
                 if key in self.parts:
                     self.play.switch_weapon(target.key[0])

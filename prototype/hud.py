@@ -742,8 +742,22 @@ class HUD:
                 self.text(key, entry.rect[0], height - entry.rect[1] - 10)
                 continue
             highlighted = entry.active or entry.contains(*mouse)
+            if entry.zone == "armor" and entry.active:
+                box(entry.rect, (*ACCENT, THEME.hover_alpha), filled=True)
             box(entry.rect, (*ACCENT, THEME.edge_alpha) if highlighted
                 else (*PANEL_EDGE, THEME.edge_alpha))
+            if entry.zone == "armor":
+                key = f"inventory_armor_{entry.key[0]}"
+                self.label(f"{key}_slot", entry.name, 12, TEXT)
+                slot_left, slot_top, slot_right, slot_bottom = entry.rect
+                self.text(f"{key}_slot",
+                          (slot_left + slot_right - self.labels[f"{key}_slot"].width) / 2,
+                          height - (slot_top + slot_bottom) / 2 - 5)
+                self.label(key, entry.name, 15, red)
+                self.text(key, entry.rect[2] + 8, height - entry.rect[1] - 18)
+                self.label(f"{key}_status", entry.details[0], 12, TEXT)
+                self.text(f"{key}_status", entry.rect[2] + 8, height - entry.rect[1] - 37)
+                continue
             image = weapon_images.get(entry.weapon_id)
             if image is not None:
                 left, top, right, bottom = entry.rect

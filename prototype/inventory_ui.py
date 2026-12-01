@@ -64,13 +64,29 @@ def build_inventory_layout(inventory, size, bag_scroll=0, floor_scroll=0):
     player, play = inventory.play.player, inventory.play
     slots = []
     weapon_keys = weapon_slots(player.loadout)
+    armor_by_slot = {slot: [gear for gear in EQUIPMENT_USES.values() if gear.armor_slot == slot]
+                     for slot in (0, 1)}
     for index, rect in enumerate(((left + 68, top + 72, left + 122, top + 126),
                                   (left + 54, top + 144, left + 144, top + 286),
                                   (left + 32, top + 330, left + 172, top + 383),
                                   (left + 32, top + 397, left + 172, top + 450),
                                   (left + 205, top + 360, left + 300, top + 411))):
+        if index < 2:
+            candidates = armor_by_slot[index]
+            gear = next((item for item in candidates if player.armor_equipment.get(item.id)),
+                        next((item for item in candidates if inventory.carried.get(item.id)),
+                             candidates[0] if candidates else None))
+            if gear is not None:
+                equipped = bool(player.armor_equipment.get(gear.id))
+                held = bool(inventory.carried.get(gear.id))
+                slots.append(InventoryEntry("armor", (gear.id,), rect, gear.name,
+                                            ("착용 중 · 클릭하여 해제" if equipped else
+                                             "가방에 있음 · 클릭하여 착용" if held else "미착용",),
+                                            ("unequip_armor" if equipped else "equip_armor", gear.id)
+                                            if equipped or held else (), active=equipped))
+            continue
         weapon_slot = index - 2
-        key = weapon_keys[weapon_slot] if index >= 2 else None
+        key = weapon_keys[weapon_slot]
         weapon = player.loadout.get(key) if key else None
         slots.append(InventoryEntry("slot", (weapon_slot,), rect,
                                     action=("equip", weapon_slot) if weapon else (),

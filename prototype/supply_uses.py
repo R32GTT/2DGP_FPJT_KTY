@@ -27,6 +27,7 @@ class EquipmentUse:
     weight: float
     cost: dict[str, int]
     armor_bonus: int = 0
+    armor_slot: int | None = None
 
 
 def load_supply_uses(path=DATA_PATH):
@@ -47,6 +48,9 @@ def load_supply_uses(path=DATA_PATH):
         if (not item.id or item.id in equipment or not item.name
                 or not math.isfinite(item.weight) or item.weight <= 0
                 or type(item.armor_bonus) is not int or item.armor_bonus < 0
+                or (item.armor_slot is not None and
+                    (type(item.armor_slot) is not int or item.armor_slot not in (0, 1)))
+                or (item.armor_bonus > 0) != (item.armor_slot is not None)
                 or not item.cost or not set(item.cost) <= set(RESOURCE_TYPES)
                 or any(type(amount) is not int or amount <= 0 for amount in item.cost.values())):
             raise ValueError(f"잘못된 장비 보급 규칙: {item.id}")
