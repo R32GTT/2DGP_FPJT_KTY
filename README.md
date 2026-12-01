@@ -1,5 +1,9 @@
 # Revenant : L.O.S.T
 
+<img width="732" height="196" alt="FMOD Logo White - Black Background" src="https://github.com/user-attachments/assets/535a9a9b-b503-4be8-a77f-a8395dfbde7f" />
+
+FMOD Sound System by Firelight Technologies
+
 적 후방의 자율 군수망과 플레이어 개입 결과를 지속 상태로 관리하는 프로젝트.
 현재 실행 가능한 캠페인 범위는 **자율 군수 v0.1 코어**다.
 
