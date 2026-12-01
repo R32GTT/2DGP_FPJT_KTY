@@ -38,23 +38,24 @@ class IndoorSearchTests(unittest.TestCase):
         samples = {point: 1 for point in [*left, (5, 0)]}
         self.assertIn(choose_look((0, 0), 0, SpatialIndex(), samples), left)
 
-    def test_weak_outdoor_noise_waits_for_indoor_sweep_but_gunshot_interrupts(self):
+    def test_weak_outdoor_noise_waits_for_indoor_cue_but_gunshot_interrupts(self):
         geometry = SpatialIndex()
         world = SimpleNamespace(data={"search_areas": {"room": [[0, 0, 5.4, 5.4]]}},
                                 facilities=[], geometry=geometry, revision=0,
-                                navigation=Navigation({}, [], geometry))
-        area, = build_search_areas(world)
+                                navigation=Navigation({}, [], geometry),
+                                is_indoors=lambda point: 0 <= point[0] <= 5.4)
         guard = Actor("guard", Position(2.7, 2.7))
         ai = EnemyAI(world, [guard], [[]])
         brain = ai.brains[guard.id]
-        sweep = brain.search.task.sweep = IndoorSweep(area, guard.xy, 0)
         original = brain.search.priority_cue = SearchCue("sound", guard.xy, 1)
+        brain.search.task.cue = ("sound", guard.xy, 1)
+        brain.search.task.target = guard.xy
+        brain.search.task.execution = SimpleNamespace(stop=lambda *_: None)
         brain.memory.last_sound, brain.memory.sound_at = (8, 2.7), 2
         brain.memory.sound_priority = 0.4
 
         ai.search.update_priority_cue(guard, brain, False, True, None, 2)
         self.assertEqual(brain.search.priority_cue, original)
-        self.assertIs(brain.search.task.sweep, sweep)
 
         brain.memory.gunshot_origin = (8, 2.7)
         ai.search.update_priority_cue(guard, brain, False, True, None, 2)
@@ -66,7 +67,7 @@ class IndoorSearchTests(unittest.TestCase):
         self.assertEqual(brain.search.priority_cue.point, (8, 2.7))
 
         brain.search.priority_cue = original
-        sweep.checked.update(area.points)
+        brain.search.task.target = None
         ai.search.update_priority_cue(guard, brain, False, True, None, 2)
         self.assertEqual(brain.search.priority_cue.point, (8, 2.7))
 
@@ -174,7 +175,7 @@ class IndoorSearchTests(unittest.TestCase):
             if tick == 4:
                 self.assertEqual(brain.look.point, first)
             elif tick == 5:
-                self.assertEqual(brain.look.point, later)
+                self.assertLessEqual(math.dist(brain.look.point, later), 1.1)
 
         self.assertIn(first, sweep.checked)
         self.assertNotIn(later, sweep.checked)
@@ -222,7 +223,7 @@ class IndoorSearchTests(unittest.TestCase):
         self.assertEqual(brain.motion.path, [goal])
         self.assertNotIn(revealed, brain.search.task.sweep.checked)
 
-    def test_indoor_gunshot_starts_a_sweep_in_normal_play(self):
+    def test_indoor_gunshot_starts_a_direct_investigation_in_normal_play(self):
         for scene in (FACILITY_SCENE, KILLHOUSE_SCENE):
             with self.subTest(scene=scene.name):
                 simulation = PlaySimulation(scene)
@@ -235,11 +236,12 @@ class IndoorSearchTests(unittest.TestCase):
                 simulation.player.hp = 0
                 simulation.events.emit("noise", simulation.time, source, radius=30, strength=0.8, reason="gunshot")
                 brain = simulation.ai.brains[guard.id]
-                while simulation.time < 3 and brain.search.task.sweep is None:
+                while simulation.time < 3 and brain.search.task.cue is None:
                     simulation.step()
 
-                self.assertIsNotNone(brain.search.task.sweep)
-                self.assertIs(brain.search.task.sweep.area, area)
+                self.assertIsNotNone(brain.search.task.cue)
+                self.assertIsNone(brain.search.task.sweep)
+                self.assertLess(math.dist(brain.search.task.target, point), 0.35)
                 self.assertEqual(guard.state, "search")
                 self.assertIsNone(brain.memory.reported)
 
@@ -414,24 +416,24 @@ class IndoorSearchTests(unittest.TestCase):
         area, = simulation.world.search_areas
         simulation.ai.search.start_search_drill(simulation.guards, area.points[len(area.points) // 2])
 
-        while simulation.time < 90:
+        while simulation.time < 30:
             simulation.step()
-            sweep = simulation.ai.incidents["indoor_drill"].indoor
-            if len(sweep.checked) == len(area.points):
+            if all(simulation.ai.brains[guard.id].search.next_sweep_at for guard in simulation.guards):
                 break
 
-        self.assertEqual(sweep.checked, set(area.points))
+        self.assertIsNone(simulation.ai.incidents["indoor_drill"].indoor)
+        self.assertTrue(all(simulation.ai.brains[guard.id].search.next_sweep_at for guard in simulation.guards))
 
     def test_killhouse_drill_starts_from_observation_point_and_completes(self):
         simulation = PlaySimulation(scene=KILLHOUSE_SCENE, search_drill=True)
         drill = simulation.world.data["search_drill"]
-        sweep = simulation.ai.incidents["indoor_drill"].indoor
+        incident = simulation.ai.incidents["indoor_drill"]
 
         self.assertEqual(simulation.player.xy, tuple(drill["observer_spawn"]))
-        self.assertEqual(sweep.anchor, tuple(drill["last_seen"]))
-        expected = set(sweep.area.points)
-        while simulation.time < 60 and sweep.checked != expected:
+        self.assertEqual(incident.point, tuple(drill["last_seen"]))
+        while simulation.time < 30 and not any(simulation.ai.brains[guard.id].search.next_sweep_at
+                                               for guard in simulation.guards):
             simulation.step()
 
-        self.assertEqual(sweep.checked, expected)
+        self.assertTrue(any(simulation.ai.brains[guard.id].search.next_sweep_at for guard in simulation.guards))
         self.assertEqual(simulation.player.hp, 100)

@@ -44,8 +44,7 @@ class SearchController:
 
     def start_search_drill(self, actors, point):
         key = "indoor_drill"
-        area = self.world.indoor_search_area(point)
-        self.incidents[key] = Incident(0.0, point, indoor=IndoorSweep(area, point, 0.0) if area else None)
+        self.incidents[key] = Incident(0.0, point)
         for actor in actors:
             brain = self.brains[actor.id]
             brain.search.priority_cue = SearchCue("reported", point, 0.0)
@@ -96,12 +95,13 @@ class SearchController:
         if cue is not None:
             # 실내를 확인하는 중에는 약한 실외 소리를 후속 단서로 남긴다.
             # 수색이 끝나면 같은 최신 단서를 다음 틱에 다시 평가한다.
-            sweep = brain.search.task.sweep
-            if (cue.kind == "sound" and sweep is not None and not sweep.complete
+            active = brain.search.task.cue
+            indoors = getattr(self.world, "is_indoors", None)
+            if (cue.kind == "sound" and active is not None and active[0] == "sound"
+                    and brain.search.task.target is not None and indoors is not None
                     and memory.gunshot_origin is None and memory.sound_priority < config.SEARCH_INTERRUPT_SOUND_PRIORITY
                     and time - cue.at < config.SEARCH_INTERRUPT_DEFER_S
-                    and any(floor.segment_entry(actor.xy, actor.xy) is not None for floor in sweep.area.floors)
-                    and not any(floor.segment_entry(cue.point, cue.point) is not None for floor in sweep.area.floors)):
+                    and indoors(actor.xy) and not indoors(cue.point)):
                 return
             if (brain.search.investigating_priority and cue.kind == previous.kind and cue.point == previous.point):
                 return
@@ -386,21 +386,23 @@ class SearchController:
             return
 
         if brain.look.watch_cue != cue or time >= brain.look.watch_at:
-            nav = self.world.navigation
             x, y = actor.xy
             radius = SCAN_RANGE_M
-            keys = nav.point_index.query(Rect(x - radius, y - radius, radius * 2, radius * 2))
-            samples = {nav.nodes[key]: 1 for key in keys}
+            samples = {}
             tactical = getattr(self.world, "tactical_search", None)
             if tactical is not None:
-                samples.update({point: 3 for point in tactical.query(
+                samples.update({point: 2 for point in tactical.query(
                     Rect(x - radius, y - radius, radius * 2, radius * 2))})
             if brain.motion.path:
-                samples[brain.motion.path[0]] = 2
-            area = self.world.indoor_search_area(actor.xy)
-            if area is not None:
-                samples.update({point: 1 for point in area.points})
+                samples[brain.motion.path[0]] = 4
             choice = choose_look(actor.xy, actor.facing, geometry, samples, max_offset=math.pi)
+            if choice is None:
+                nav = self.world.navigation
+                keys = nav.point_index.query(Rect(x - radius, y - radius, radius * 2, radius * 2))
+                boundary = brain.motion.path[0] if brain.motion.path else cue
+                nearby = sorted((nav.nodes[key] for key in keys), key=lambda point: math.dist(point, boundary))[:12]
+                choice = choose_look(actor.xy, actor.facing, geometry,
+                                     {point: 1 for point in nearby}, max_offset=math.pi)
             brain.look.watch_point = choice
             brain.look.watch_cue, brain.look.watch_at = cue, time + config.SEARCH_LOOK_UPDATE_S
 

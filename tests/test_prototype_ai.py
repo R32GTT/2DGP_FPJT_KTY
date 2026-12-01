@@ -708,23 +708,13 @@ class PrototypeAITests(unittest.TestCase):
         self.assertGreater(front.facing, 0)
         self.assertLess(following.facing, 0)
 
-        observations = {}
-        while simulation.time < 3 and (len(observations) < len(simulation.guards)
-                                       or not all(actor.xy[0] > door.rect.right + actor.radius
-                                                  for actor in simulation.guards)):
+        while simulation.time < 3 and not all(actor.xy[0] > door.rect.right + actor.radius
+                                               for actor in simulation.guards):
             simulation.step()
-            for actor in simulation.guards:
-                brain = simulation.ai.brains[actor.id]
-                if brain.search.task.sweep is not None and brain.search.task.target is not None and brain.motion.path:
-                    observations.setdefault(actor.id, brain.search.task.target)
 
         self.assertTrue(all(actor.xy[0] > door.rect.right + actor.radius for actor in simulation.guards))
-        self.assertEqual(set(observations), {front.id, following.id})
-        first_observation, next_observation = observations[front.id], observations[following.id]
-        self.assertNotEqual(first_observation, next_observation)
-        for observation in (first_observation, next_observation):
-            self.assertTrue(simulation.world.navigation.walkable(observation))
-            self.assertIsNotNone(simulation.world.indoor_search_area(observation))
+        self.assertTrue(all(simulation.ai.brains[actor.id].search.task.sweep is None
+                            for actor in simulation.guards))
         self.assertFalse(simulation.ai.door_traffic.stacks)
         self.assertFalse(door.active)
         self.assertEqual(simulation.player.hp, 100)
@@ -749,7 +739,6 @@ class PrototypeAITests(unittest.TestCase):
 
                 door = simulation.world.geometry.objects["shared_door"]
                 opened_at = passed_at = None
-                sweep = None
                 while simulation.time < 15:
                     simulation.step()
                     if not door.active and opened_at is None:
@@ -757,39 +746,27 @@ class PrototypeAITests(unittest.TestCase):
                     if passed_at is None and all(actor.xy[0] > door.rect.right + actor.radius
                                                  for actor in simulation.guards):
                         passed_at = simulation.time
-                    sweep = next((incident.indoor for incident in simulation.ai.incidents.values()
-                                  if incident.indoor is not None), None)
-                    if passed_at is not None and sweep is not None and sweep.complete:
+                    if passed_at is not None:
                         break
                 self.assertIsNotNone(opened_at)
                 self.assertIsNotNone(passed_at)
                 self.assertLess(passed_at - opened_at, 3.3)
-                self.assertIsNotNone(sweep)
-                self.assertEqual(sweep.checked, set(sweep.area.points))
+                self.assertTrue(all(brain.search.task.sweep is None for brain in simulation.ai.brains.values()))
                 self.assertFalse(simulation.ai.door_traffic.stacks)
                 self.assertEqual(simulation.player.hp, 100)
 
-    def test_solo_door_drill_moves_from_its_first_corner_to_the_room_interior(self):
+    def test_solo_door_drill_approaches_clue_without_sample_sweep(self):
         simulation = PlaySimulation(DOOR_SCENE, stack_drill=True, stack_variant=9)
         guard, = simulation.guards
         brain = simulation.ai.brains[guard.id]
-        area, = simulation.world.search_areas
-        corners = set().union(*area.room_corners.values())
-        saw_inside = False
+        door = simulation.world.geometry.objects["shared_door"]
         while simulation.time < 15:
             simulation.step()
-            sweep = brain.search.task.sweep
-            if sweep is None:
-                continue
-            if sweep.corner_checks and set(area.points) - corners - sweep.checked:
-                self.assertNotIn(brain.look.point, corners)
-                saw_inside |= brain.look.point in area.points
-            if sweep.complete:
+            if brain.search.next_sweep_at:
                 break
 
-        self.assertTrue(sweep.complete)
-        self.assertTrue(saw_inside)
-        self.assertEqual(sweep.checked, set(area.points))
+        self.assertIsNone(brain.search.task.sweep)
+        self.assertGreater(guard.xy[0], door.rect.right + guard.radius)
         self.assertFalse(simulation.ai.door_traffic.stacks)
 
     def test_new_gunshot_releases_stack(self):

@@ -387,7 +387,9 @@ class SquadCoordinator:
                         brain.combat.formation = plan.target, order.destination
                         brain.combat.action_goal = order.destination
                     if investigating:
-                        indoor = self.world.indoor_search_area(move.goal) is not None
+                        is_indoors = getattr(self.world, "is_indoors", None)
+                        indoor = (is_indoors(move.goal) if is_indoors is not None
+                                  else self.world.indoor_search_area(move.goal) is not None)
                         brain.search.arrival = None if indoor else (move.goal, order)
                         if (not indoor and order.waypoint is None) or (goal == order.destination and math.dist(actor.xy, goal) <= 0.12):
                             order.passed = True

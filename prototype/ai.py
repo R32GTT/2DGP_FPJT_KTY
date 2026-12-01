@@ -519,28 +519,19 @@ class EnemyAI:
             actor.state = "combat_guard"
             self.search.watch_visible_space(actor, brain, point, time)
             return ActionPlan(goal, point)
-        if situation.confirmed:
+        indoors = getattr(self.world, "is_indoors", lambda _: False)
+        indoor_search = indoors(actor.xy) or indoors(point)
+        if situation.confirmed or indoor_search:
             intent.move_multiplier = config.INDOOR_MOVE_MULTIPLIER
         if search.next_sweep_at and (situation.investigating or time >= search.next_sweep_at):
             search.task.cue, search.next_sweep_at = None, 0.0
-        sweep = self.search.indoor_sound_sweep(actor, brain, cue, time) if priority else None
-        area, entering = None, False
-        if sweep is not None:
-            entering = search.task.sound_cue != cue
-            if self.search.enter_indoor_sound_sweep(actor, brain, cue, sweep):
-                area = sweep.area
-        elif not priority and situation.confirmed and not sound_only and math.isfinite(contact_at):
-            area = self.world.indoor_search_area(point)
         key = (cue.kind, cue.point, cue.at) if priority else (actor.state, point)
-        goal, finished = self.search.investigate(actor, brain, key, time, area=area, entering=entering,
-            new_contact=cue is not None and cue.at == contact_at and search.priority_checked,
-            sound_only=sound_only, confirmed=priority or situation.confirmed, direct=priority)
-        if area is not None:
-            intent.move_multiplier = config.INDOOR_MOVE_MULTIPLIER
+        goal, finished = self.search.investigate(actor, brain, key, time,
+            sound_only=sound_only, confirmed=priority or situation.confirmed, direct=priority or indoor_search)
         if finished:
             if priority or sound_only:
                 checked_cue = cue if priority else SearchCue("sound", point, memory.sound_at)
-                verified = area is not None or point in search.checked
+                verified = point in search.checked
                 self.search.finish_investigation(actor, brain, checked_cue, time, verified)
                 if verified:
                     self.squad.report_inspection(actor, brain, actors, checked_cue, time)
@@ -558,17 +549,16 @@ class EnemyAI:
             self.combat.choose(actor, brain, actors, point, time)
             if combat.action in {"cover", "retreat", "pin"}:
                 actor.state, goal = "retreat", combat.action_goal
-        room = actor.state == "search" and goal is not None and search.task.sweep is not None and goal == search.task.target
-        priority = actor.state == "search" and goal is not None and situation.priority_search and not room
+        focused_approach = actor.state == "search" and goal is not None and (priority or indoor_search)
         approach = None
-        if goal is not None and actor.state in {"search", "alert"} and not room:
+        if goal is not None and actor.state in {"search", "alert"}:
             if priority and cue.point == goal and cue.kind in {"seen", "reported"}:
                 approach = "seen"
             elif (priority and cue.point == goal and cue.kind == "sound") or (not situation.priority_search and goal == memory.last_sound):
                 approach = ("sound", memory.sound_at)
-        return ActionPlan(goal, point, sweep, room_sweep=room, priority=priority, approach=approach,
-            approximate=actor.state in {"search", "alert"} and not room and not priority and goal != memory.last_sound and goal not in self.exits,
-            face=not (room or priority) and actor.state not in {"retreat", "combat_guard"} and combat.action != "peek")
+        return ActionPlan(goal, point, priority=focused_approach, approach=approach,
+            approximate=actor.state in {"search", "alert"} and not focused_approach and goal != memory.last_sound and goal not in self.exits,
+            face=not focused_approach and actor.state not in {"retreat", "combat_guard"} and combat.action != "peek")
 
     def _act_sound(self, actor, brain, actors, intent, situation, time):
         memory = brain.memory
@@ -635,7 +625,7 @@ class EnemyAI:
             if sweep is not None:
                 self.search.look_at_indoor_samples(actor, brain, time, sweep)
             if plan.priority:
-                approach_looks[actor.id] = brain.search.priority_cue, plan.sound_sweep
+                approach_looks[actor.id] = plan.threat, plan.sound_sweep
         else:
             brain.motion.speed = 0.0
             if not brain.search.task.staging:
@@ -653,11 +643,11 @@ class EnemyAI:
                 intent = intents[actor.id]
                 approach_look = approach_looks.get(actor.id)
                 if approach_look is not None and brain.motion.door_stack is None:
-                    cue, sweep = approach_look
+                    cue_point, sweep = approach_look
                     if sweep is not None and (any(intent.direction) or brain.motion.door_wait):
                         self.search.look_at_indoor_samples(actor, brain, time, sweep)
                     if sweep is None or not brain.search.task.scan.walk_look_started:
-                        self.search.watch_visible_space(actor, brain, cue.point, time)
+                        self.search.watch_visible_space(actor, brain, cue_point, time)
                 rate = (config.INDOOR_TURN_RADIANS_PER_S if actor.state == "regroup" or brain.motion.yield_point is not None
                         or (actor.state == "search" and (brain.search.task.sweep is not None or brain.search.investigating_priority))
                         else config.SEARCH_TURN_RADIANS_PER_S)
