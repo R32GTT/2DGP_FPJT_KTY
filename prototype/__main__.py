@@ -239,6 +239,7 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                     if action == "inventory":
                         if simulation.player.hp > 0 and not simulation.respawn_selecting:
                             controls.inventory_open = not controls.inventory_open
+                            simulation.inventory.container = None
                             audio.play_ui("inventory")
                             controls.map_open = controls.intel_open = False
                             controls.firing = controls.aiming = controls.trigger_pending = False
@@ -255,7 +256,8 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                         elif action == "item_next":
                             inventory_cursor = min(len(simulation.inventory.rows()) - 1, inventory_cursor + 1)
                         elif action == "item_use":
-                            simulation.inventory.activate(inventory_cursor)
+                            if simulation.inventory.container is None:
+                                simulation.inventory.activate(inventory_cursor)
                         elif action in {"slot_0", "slot_1", "slot_2"}:
                             simulation.switch_weapon(int(action[-1]))
                         continue
@@ -292,6 +294,11 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                             selected = context_options[context_index]
                             if not selected.hold:
                                 execute_context_action(simulation, selected)
+                                if simulation.inventory.container is not None:
+                                    controls.inventory_open = True
+                                    controls.map_open = controls.intel_open = False
+                                    inventory_layout = None
+                                    bag_scroll = floor_scroll = 0
                         else:
                             simulation.take_supplies()
                     elif action == "facility_alternate":
@@ -314,6 +321,8 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
             map_open = controls.map_open or (simulation.respawn_selecting and not controls.paused)
             if simulation.player.hp <= 0:
                 controls.inventory_open = False
+            if not controls.inventory_open:
+                simulation.inventory.container = None
             interface_open = map_open or controls.inventory_open
             aiming = controls.aiming and not (controls.paused or interface_open)
             weapon = simulation.player.weapon

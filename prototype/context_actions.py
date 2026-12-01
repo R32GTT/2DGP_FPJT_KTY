@@ -7,11 +7,12 @@ import math
 from pathlib import Path
 
 from .geometry import Rect, segment_distance
-from .interactions import _reachable_terminal, use_facility
+from .interactions import _reachable_terminal, nearby_facility, use_facility
 from .inventory import C4, MULTITOOL, CARGO_ITEMS, PICKUP_REACH
 from .intelligence import (ENEMY_DOCUMENT_REACH, collect as collect_intel,
                            collect_enemy_document)
 from .poi import collect as collect_poi
+from .supply_stacks import nearby_containers
 
 
 DATA_PATH = Path(__file__).parent / "data/context_actions.json"
@@ -55,6 +56,15 @@ def nearby_actions(play):
     data = definitions()
     labels = data["labels"]
     actions = []
+    safehouse = nearby_facility(world, point)
+    if safehouse and safehouse["kind"] == "safehouse":
+        actions.append(ContextAction(("open_container", safehouse["id"]),
+                                     labels["open_safehouse_container"], "open_container",
+                                     ("safehouse", safehouse["id"])))
+    else:
+        for site_id, _ in nearby_containers(play):
+            actions.append(ContextAction(("open_container", site_id), labels["open_stock_container"],
+                                         "open_container", ("stock", site_id)))
     area = Rect(point[0] - 2, point[1] - 2, 4, 4)
     for collider in sorted(world.collider_index.query(area), key=lambda item: item.id):
         center = (collider.rect.x + collider.rect.w / 2, collider.rect.y + collider.rect.h / 2)
@@ -161,6 +171,8 @@ def execute(play, action):
         collect_enemy_document(play, action.target)
     elif action.kind == "inventory":
         play.inventory.activate_action(action.target)
+    elif action.kind == "open_container":
+        play.inventory.open_container(*action.target)
     elif action.kind == "safehouse_kit":
         play.message = use_facility(play, action.target)
     elif action.kind == "crate":

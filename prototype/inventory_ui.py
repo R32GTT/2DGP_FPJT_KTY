@@ -41,6 +41,7 @@ class InventoryLayout:
     weight: float
     bag_scroll: int
     floor_scroll: int
+    container: tuple[str, str] | None = None
 
     def hit(self, x, y):
         for column in (self.slots, self.bag, self.floor):
@@ -56,7 +57,8 @@ class InventoryLayout:
         if self.bag_box[0] <= x < self.bag_box[2] and self.bag_box[1] <= y < self.bag_box[3]:
             return InventoryEntry("bag", (), self.bag_box)
         if self.floor_box[0] <= x < self.floor_box[2] and self.floor_box[1] <= y < self.floor_box[3]:
-            return InventoryEntry("floor", (), self.floor_box)
+            return InventoryEntry(("stash" if self.container[0] == "safehouse" else "stock")
+                                  if self.container else "floor", (), self.floor_box)
         return None
 
 
@@ -130,42 +132,61 @@ def build_inventory_layout(inventory, size, bag_scroll=0, floor_scroll=0):
         bag_rows.append((("bag", key), f"{name}  {count}", (), action, ""))
 
     floor_rows = []
-    for drop in inventory._reachable_piles(play.dropped):
-        for key, weapon in play.dropped[drop][1].items():
+    container = inventory.container
+    if container and container[0] == "safehouse":
+        for key, weapon in inventory.shared_weapons.items():
             details = tuple("-" + inventory.parts[part].name for part in weapon.attachments.values())
-            floor_rows.append((('gun', drop, key), weapon.spec.name, details, ("gun", drop, key), key))
-    for pile in inventory._reachable_piles(inventory.ground):
-        for key, count in sorted(inventory.ground[pile][1].items()):
-            floor_rows.append((('ground', pile, key), f"{inventory.item(key)[0]}  {count}", (),
-                               ("ground", pile, key), ""))
-    cargo = play.transports.nearby_cargo(player)
-    if cargo:
-        for resource, count in cargo.cargo.items():
-            if count:
-                key = f"cargo:{resource}"
-                floor_rows.append((('cargo', cargo.id, resource), f"{inventory.item(key)[0]}  {count}", (),
-                                   ("cargo", cargo.id, resource), ""))
-    for site_id, _ in nearby_containers(play):
-        stock = play.campaign.simulation.state.facilities[site_id].inventory
-        for resource, count in stock.items():
-            if count:
-                key = f"cargo:{resource}"
-                floor_rows.append((('facility_stock', site_id, resource),
-                                   f"보관함 · {inventory.item(key)[0]}  {count}", (),
-                                   ("facility_stock", site_id, resource), ""))
-    site = nearby_facility(play.world, player.xy)
-    safehouse = site["id"] if site and site["kind"] == "safehouse" else None
-    if safehouse:
-        weapon = play.safehouse_stash.get(safehouse)
-        if weapon:
-            floor_rows.append((('stash_gun', safehouse), weapon.spec.name,
-                               tuple("-" + inventory.parts[part].name for part in weapon.attachments.values()),
-                               ("stash_gun", site), weapon.spec.id))
-        for key, count in sorted(inventory.stored.get(safehouse, {}).items()):
-            floor_rows.append((('take', safehouse, key), f"{inventory.item(key)[0]}  {count}", (),
-                               ("take", safehouse, key), ""))
-        for label, action in inventory.safehouse_actions(safehouse):
+            floor_rows.append((("stored_weapon", key), weapon.spec.name, details,
+                               ("stored_weapon", key), weapon.spec.id))
+        for key, count in sorted(inventory.shared_items.items()):
+            floor_rows.append((("stored_item", key), f"{inventory.item(key)[0]}  {count}", (),
+                               ("stored_item", key), ""))
+        for label, action in inventory.safehouse_actions(container[1]):
             floor_rows.append((action, label, (), action, ""))
+    elif container and container[0] == "stock":
+        for resource, count in play.campaign.simulation.state.facilities[container[1]].inventory.items():
+            if count:
+                key = f"cargo:{resource}"
+                floor_rows.append((("facility_stock", container[1], resource),
+                                   f"{inventory.item(key)[0]}  {count}", (),
+                                   ("facility_stock", container[1], resource), ""))
+    else:
+        for drop in inventory._reachable_piles(play.dropped):
+            for key, weapon in play.dropped[drop][1].items():
+                details = tuple("-" + inventory.parts[part].name for part in weapon.attachments.values())
+                floor_rows.append((('gun', drop, key), weapon.spec.name, details, ("gun", drop, key), key))
+        for pile in inventory._reachable_piles(inventory.ground):
+            for key, count in sorted(inventory.ground[pile][1].items()):
+                floor_rows.append((('ground', pile, key), f"{inventory.item(key)[0]}  {count}", (),
+                                   ("ground", pile, key), ""))
+        cargo = play.transports.nearby_cargo(player)
+        if cargo:
+            for resource, count in cargo.cargo.items():
+                if count:
+                    key = f"cargo:{resource}"
+                    floor_rows.append((('cargo', cargo.id, resource), f"{inventory.item(key)[0]}  {count}", (),
+                                       ("cargo", cargo.id, resource), ""))
+        for site_id, _ in nearby_containers(play):
+            stock = play.campaign.simulation.state.facilities[site_id].inventory
+            for resource, count in stock.items():
+                if count:
+                    key = f"cargo:{resource}"
+                    floor_rows.append((('facility_stock', site_id, resource),
+                                       f"보관함 · {inventory.item(key)[0]}  {count}", (),
+                                       ("facility_stock", site_id, resource), ""))
+        site = nearby_facility(play.world, player.xy)
+        safehouse = site["id"] if site and site["kind"] == "safehouse" else None
+        if safehouse:
+            weapon = play.safehouse_stash.get(safehouse)
+            if weapon:
+                floor_rows.append((('stash_gun', safehouse), weapon.spec.name,
+                                   tuple("-" + inventory.parts[part].name for part in weapon.attachments.values()),
+                                   ("stash_gun", site), weapon.spec.id))
+            for key, count in sorted(inventory.stored.get(safehouse, {}).items()):
+                floor_rows.append((('take', safehouse, key), f"{inventory.item(key)[0]}  {count}", (),
+                                   ("take", safehouse, key), ""))
+            for label, action in inventory.safehouse_actions(safehouse):
+                floor_rows.append((action, label, (), action, ""))
 
     def place(rows, box, zone, scroll):
         result = []
@@ -183,5 +204,7 @@ def build_inventory_layout(inventory, size, bag_scroll=0, floor_scroll=0):
     floor_scroll = max(0, min(floor_scroll, max(0, len(floor_rows) - 1)))
     return InventoryLayout(panel, bag_box, floor_box, tuple(slots),
                            place(bag_rows, bag_box, "bag", bag_scroll),
-                           place(floor_rows, floor_box, "floor", floor_scroll),
-                           inventory.bag_weight, bag_scroll, floor_scroll)
+                           place(floor_rows, floor_box,
+                                 "stash" if container and container[0] == "safehouse" else
+                                 "stock" if container else "floor", floor_scroll),
+                           inventory.bag_weight, bag_scroll, floor_scroll, container)

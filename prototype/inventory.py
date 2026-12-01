@@ -48,6 +48,8 @@ class FieldInventory:
         self.selected_throwable = None
         self.selected_sabotage_mode = "hand"
         self.carried, self.carried_weapons, self.stored = {}, {}, {}
+        self.shared_items, self.shared_weapons = {}, {}
+        self.container = None
         throwable_stock = {f"throwable:{spec.id}": spec.warehouse_quantity for spec in self.throwable_specs.values()
                            if spec.warehouse_quantity}
         self.ground = [
@@ -72,6 +74,80 @@ class FieldInventory:
             self.carried[key] = self.carried.get(key, 0) + amount
         if overflow:
             self.ground.append((self.play.player.xy, {key: overflow}))
+
+    def open_container(self, kind, site_id):
+        if kind == "safehouse":
+            site = nearby_facility(self.play.world, self.play.player.xy)
+            if site is None or site["kind"] != kind or site["id"] != site_id:
+                return False
+            # 기존 안전가옥 보관품도 새 공유 보관함에서 접근할 수 있게 옮긴다.
+            for items in self.stored.values():
+                for key, count in items.items():
+                    self.shared_items[key] = self.shared_items.get(key, 0) + count
+            self.stored.clear()
+            for weapon in self.play.safehouse_stash.values():
+                self.shared_weapons[unique_weapon_key(self.shared_weapons, weapon)] = weapon
+            self.play.safehouse_stash.clear()
+        elif kind == "stock":
+            if not any(site == site_id for site, _ in nearby_containers(self.play, site_id=site_id)):
+                return False
+        else:
+            return False
+        self.container = kind, site_id
+        return True
+
+    def store_weapon(self, key, *, equipped=False):
+        player = self.play.player
+        weapons = player.loadout if equipped else self.carried_weapons
+        weapon = weapons.get(key)
+        if weapon is None:
+            return
+        if equipped and key == player.active_weapon:
+            self.play.cancel_reload()
+        weapons.pop(key)
+        self.stow_reserve(weapon)
+        self.shared_weapons[unique_weapon_key(self.shared_weapons, weapon)] = weapon
+        if equipped and key == player.active_weapon:
+            player.active_weapon = next(iter(player.loadout), "")
+        self.play.message = f"{weapon.spec.name} 보관"
+
+    def take_stored_weapon(self, key, slot=None, *, prefer_bag=False):
+        weapon = self.shared_weapons.get(key)
+        if weapon is None:
+            return
+        slots = weapon_slots(self.play.player.loadout)
+        if slot is None and not prefer_bag:
+            slot = next((index for index in ((2,) if weapon.spec.category == "pistol" else (0, 1))
+                         if slots[index] is None), None)
+        if slot is not None and (not self._valid_gun_slot(weapon, slot) or slots[slot] is not None):
+            self.play.message = "빈 무기 슬롯을 선택하세요"
+            return
+        if slot is None and self.bag_weight + self.weapon_weight(weapon) > BAG_LIMIT + 1e-8:
+            self.play.message = "가방 용량 부족"
+            return
+        self.shared_weapons.pop(key)
+        if slot is None:
+            self.carried_weapons[unique_weapon_key(self.carried_weapons, weapon)] = weapon
+        else:
+            self._equip_gun(weapon, slot)
+        self.play.message = f"{weapon.spec.name} 꺼냄"
+
+    def move_stored_item(self, key, *, take=False, single=False):
+        source, target = (self.shared_items, self.carried) if take else (self.carried, self.shared_items)
+        count = source.get(key, 0)
+        amount = min(count, self._pickup_amount(key, count)) if take else count
+        if single:
+            amount = min(amount, 1)
+        if not amount:
+            self.play.message = "가방 용량 부족" if take else "보관할 물품 없음"
+            return
+        self._remove(source, key, amount)
+        target[key] = target.get(key, 0) + amount
+        if not take and self.selected_throwable == key and key not in self.carried:
+            self.selected_throwable = None
+        if key == NIGHT_KIT:
+            self.sync_night_gear()
+        self.play.message = f"{self.item(key)[0]} ×{amount} {'꺼냄' if take else '보관'}"
 
     def item(self, key):
         if key.startswith("ammo:"):
@@ -127,7 +203,8 @@ class FieldInventory:
 
     def validate_cargo(self):
         stock = self.play.campaign.simulation.state.player_stock
-        inventories = [self.carried, *self.stored.values(), *(items for _, items in self.ground)]
+        inventories = [self.carried, self.shared_items, *self.stored.values(),
+                       *(items for _, items in self.ground)]
         for resource in CARGO_ITEMS:
             key = f"cargo:{resource}"
             if sum(items.get(key, 0) for items in inventories) > stock[resource]:
@@ -370,7 +447,9 @@ class FieldInventory:
         self.play.message = f"탄약 상자 개봉 · {name} {rounds}발"
 
     def safehouse_actions(self, site_id):
-        stored = self.stored.get(site_id, {})
+        local = self.stored.get(site_id, {})
+        stored = {key: local.get(key, 0) + self.shared_items.get(key, 0)
+                  for key in local.keys() | self.shared_items.keys()}
         for ammo in AMMO_USES.values():
             if stored.get(AMMO_CRATE, 0) >= ammo.ammunition_cost:
                 yield (f"안전가옥  ·  {ammo.name} {ammo.rounds}발 준비",
@@ -385,15 +464,23 @@ class FieldInventory:
 
     def _spend_safehouse(self, site_id, costs):
         site = nearby_facility(self.play.world, self.play.player.xy)
-        stored = self.stored.get(site_id, {})
+        local = self.stored.get(site_id, {})
         if site is None or site["id"] != site_id or site["kind"] != "safehouse" or any(
-                stored.get(f"cargo:{resource}", 0) < amount for resource, amount in costs.items()):
+                local.get(f"cargo:{resource}", 0) + self.shared_items.get(f"cargo:{resource}", 0) < amount
+                for resource, amount in costs.items()):
             self.play.message = "안전가옥 보급품 부족"
             return None
         self.play.campaign.simulation.apply_action({"type": "use_player_supplies", "cost": costs})
+        used_shared = False
         for resource, amount in costs.items():
-            self._remove(stored, f"cargo:{resource}", amount)
-        return stored
+            key = f"cargo:{resource}"
+            shared = min(amount, self.shared_items.get(key, 0))
+            if shared:
+                self._remove(self.shared_items, key, shared)
+                used_shared = True
+            if amount > shared:
+                self._remove(local, key, amount - shared)
+        return self.shared_items if used_shared else local
 
     def prepare_ammo(self, site_id, ammo_type):
         ammo = AMMO_USES[ammo_type]
@@ -540,7 +627,7 @@ class FieldInventory:
         if safehouse:
             stored_gun = play.safehouse_stash.get(safehouse)
             if player.weapon or stored_gun:
-                rows.append(("안전가옥  ·  무기 보관·교환", ("stash_gun", site)))
+                rows.append(("안전가옥  ·  보관함 보기", ("stash_gun", site)))
             for key, count in sorted(self.stored.get(safehouse, {}).items()):
                 rows.append((f"보관함  ·  {self.item(key)[0]} ×{count} 회수", ("take", safehouse, key)))
             rows.extend(self.safehouse_actions(safehouse))
@@ -600,8 +687,7 @@ class FieldInventory:
         elif kind == "unequip_armor":
             self.unequip_armor(*args)
         elif kind == "stash_gun":
-            from .interactions import exchange_safehouse_weapon
-            self.play.message = exchange_safehouse_weapon(self.play, args[0])
+            self.open_container("safehouse", args[0]["id"])
         elif kind == "take":
             site, key = args
             self._take_items(self.stored[site], key, 1 if single else None)
@@ -628,6 +714,21 @@ class FieldInventory:
         """클릭은 기본 동작, 드래그는 목적지로 이동, Shift는 한 개씩 이동."""
         if source is None or self.play.player.hp <= 0:
             return
+        if source.zone == "stash":
+            if source.action and source.action[0] == "stored_weapon":
+                slot = target.key[0] if target and target.zone == "slot" else None
+                self.take_stored_weapon(source.action[1], slot,
+                                        prefer_bag=target is not None and target.zone == "bag")
+            elif source.action and source.action[0] == "stored_item":
+                if target is None or target.zone == "bag":
+                    self.move_stored_item(source.action[1], take=True, single=shift)
+            elif target is None:
+                self.activate_action(source.action)
+            return
+        if source.zone == "stock":
+            if target is None or target.zone == "bag":
+                self.activate_action(source.action, single=shift)
+            return
         if source.zone == "attached":
             if target is None or target.zone == "bag":
                 self.play.switch_weapon(source.key[0])
@@ -641,7 +742,9 @@ class FieldInventory:
             slot = source.key[0]
             if slot < 0 or not source.weapon_id:
                 return
-            if shift or target is not None and target.zone == "floor":
+            if target is not None and target.zone == "stash":
+                self.store_weapon(weapon_slots(self.play.player.loadout)[slot], equipped=True)
+            elif shift or target is not None and target.zone == "floor":
                 self.drop_weapon(slot)
             elif target is not None and target.zone == "bag":
                 self.stow_gun(slot)
@@ -674,7 +777,9 @@ class FieldInventory:
             if source.key[0] == "bag_gun":
                 if key not in self.carried_weapons:
                     return
-                if shift or target is not None and target.zone == "floor":
+                if self.container and self.container[0] == "safehouse" and (target is None or target.zone == "stash"):
+                    self.store_weapon(key)
+                elif shift or target is not None and target.zone == "floor":
                     self.drop_carried_gun(key)
                 elif target is not None and target.zone == "slot" and target.key[0] in (0, 1, 2):
                     self.equip_carried_gun(key, target.key[0])
@@ -683,7 +788,9 @@ class FieldInventory:
                 return
             if key not in self.carried:
                 return
-            if shift or target is not None and target.zone == "floor":
+            if self.container and self.container[0] == "safehouse" and (target is None or target.zone == "stash"):
+                self.move_stored_item(key, single=shift)
+            elif shift or target is not None and target.zone == "floor":
                 self.activate_action(("put", None, key), single=shift)
             elif target is not None and target.zone == "armor":
                 if key == target.key[0]:

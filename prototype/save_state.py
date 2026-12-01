@@ -121,6 +121,8 @@ def capture(play):
             "planted_charges": play.planted_charges,
             "inventory": {"carried": play.inventory.carried,
                           "carried_weapons": weapons(play.inventory.carried_weapons),
+                          "shared_items": play.inventory.shared_items,
+                          "shared_weapons": weapons(play.inventory.shared_weapons),
                           "stored": play.inventory.stored,
                           "ground": play.inventory.ground, "selected_throwable": play.inventory.selected_throwable,
                           "selected_sabotage_mode": play.inventory.selected_sabotage_mode},
@@ -253,6 +255,8 @@ def restore(play, row):
     inventory = row["inventory"]
     play.inventory.carried = play.inventory.validate_items(inventory["carried"])
     play.inventory.carried_weapons = restore_weapons(inventory.get("carried_weapons", {}), play.specs)
+    play.inventory.shared_items = play.inventory.validate_items(inventory.get("shared_items", {}))
+    play.inventory.shared_weapons = restore_weapons(inventory.get("shared_weapons", {}), play.specs)
     if play.inventory.bag_weight > BAG_LIMIT + 1e-8:
         raise ValueError("가방 용량 초과")
     selection = inventory["selected_throwable"]

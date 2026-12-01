@@ -750,9 +750,13 @@ class HUD:
             box(section, (*PANEL, THEME.panel_alpha), filled=True)
             box(section, (*PANEL_EDGE, THEME.edge_alpha))
         self.label("inventory_bag_title", f"BACKPACK {layout.weight:.1f}KG / {BAG_LIMIT:g}KG", 16, red)
-        self.label("inventory_floor_title", "주변 물품 · 보관함", 16, red)
+        container_title = ("안전가옥 공유 보관함" if layout.container[0] == "safehouse" else "시설 물자 보관함") if layout.container else "주변 물품 · 보관함"
+        self.label("inventory_floor_title", container_title, 16, red)
         self.text("inventory_bag_title", layout.bag_box[0] + 5, height - layout.bag_box[1] + 18)
         self.text("inventory_floor_title", layout.floor_box[0] + 5, height - layout.floor_box[1] + 18)
+        if layout.container:
+            self.label("inventory_container_help", "가방 항목 클릭: 보관 · 보관함 항목 클릭: 꺼내기 · Shift: 1개", 12, TEXT)
+            self.text("inventory_container_help", layout.bag_box[0], height - layout.panel[1] - 27)
         for entry in layout.slots:
             if entry.zone == "attached":
                 key = f"inventory_attached_{entry.key[0]}_{entry.key[1]}"
