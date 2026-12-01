@@ -18,6 +18,9 @@ from .audio_runtime import AudioController
 
 
 ASSETS = ROOT / "assets" / "mainscreen"
+FMOD_LOGO = ASSETS / "fmod_logo_white.png"
+FMOD_CREDIT = "Made using FMOD Studio by Firelight Technologies Pty Ltd."
+FMOD_SPLASH_SECONDS = 3.2
 ITEMS = (("new_game", "새 게임"), ("continue", "이어하기"),
          ("settings", "설정"), ("quit", "종료"))
 ITEM_CENTERS = (450, 600, 750, 900)
@@ -190,11 +193,48 @@ class MainScreen:
         self.base = self.red_light = self.title = None
 
 
+def show_fmod_splash(backend, *, duration=FMOD_SPLASH_SECONDS):
+    """Show the FMOD attribution before the title animation or menu accepts input."""
+    width, height = CANVAS_SIZE
+    backend.SDL_RenderSetLogicalSize(backend.renderer, width, height)
+    logo = pico.load_image(str(FMOD_LOGO))
+    hud = HUD(backend)
+    hud.label("fmod/credit", FMOD_CREDIT, 22, THEME.white)
+    text_width = hud.labels["fmod/credit"].width
+    started = perf_counter()
+    try:
+        while True:
+            frame_start = perf_counter()
+            elapsed = frame_start - started
+            if elapsed >= duration:
+                return True
+            alpha = max(0.0, min(1.0, elapsed / 0.4, (duration - elapsed) / 0.4))
+            backend.SDL_SetRenderDrawColor(backend.renderer, 0, 0, 0, 255)
+            backend.SDL_RenderClear(backend.renderer)
+            logo.opacify(alpha)
+            logo.draw(width / 2, height / 2 + 55, 620, 166)
+            hud.text("fmod/credit", width / 2 - text_width / 2, height / 2 - 100,
+                     opacity=round(alpha * 255))
+            pico.update_canvas()
+            event = sdl2.SDL_Event()
+            while sdl2.SDL_PollEvent(ctypes.byref(event)):
+                if event.type == sdl2.SDL_QUIT:
+                    return False
+            remaining = FRAME_SECONDS - (perf_counter() - frame_start)
+            if remaining > 0:
+                sleep(remaining)
+    finally:
+        hud.close()
+
+
 def run_main_screen(*, frames=0):
     """메인 화면의 첫 진입점을 실행한다. frames는 화면 검증용 제한이다."""
     open_canvas(pico, *CANVAS_SIZE, sync=True)
     import importlib
     backend = importlib.import_module("pico2d.pico2d")
+    if not show_fmod_splash(backend):
+        pico.close_canvas()
+        return "quit"
     screen = MainScreen(backend)
     from .settings import load_settings
     audio = AudioController(load_settings())
@@ -234,11 +274,14 @@ def run_frontend(*, frames=0):
 
     settings = load_settings()
     open_canvas(pico, *CANVAS_SIZE, sync=True)
+    import importlib
+    backend = importlib.import_module("pico2d.pico2d")
+    if not show_fmod_splash(backend):
+        pico.close_canvas()
+        return "quit"
     audio = AudioController(settings)
     audio.set_scene("menu")
     audio_notice_shown = False
-    import importlib
-    backend = importlib.import_module("pico2d.pico2d")
     screen = MainScreen(backend)
     try:
         apply_display(backend, settings.window_mode, settings.window_size)
