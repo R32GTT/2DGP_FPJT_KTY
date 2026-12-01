@@ -1,15 +1,28 @@
 """플레이어가 확보한 작전 기록과 직접 본 위치를 보관한다."""
 
 from dataclasses import dataclass, replace
+from functools import lru_cache
+import json
 import math
+from pathlib import Path
 
 from campaign.models import QRF_OPERATIONS, TROOP_TRANSPORTS
 from .interactions import nearby_facility
 
 
 OPERATION_NAMES = {"supply": "보급 수송", "export": "외부 출하", "repair": "시설 복구", "equipment": "장비 수송",
-                   "redeployment": "병력 재배치", "motor_qrf": "차량 증원", "qrf": "도보 증원", "withdrawal": "철수"}
+                   "redeployment": "병력 재배치", "motor_qrf": "차량 증원", "qrf": "도보 증원", "withdrawal": "철수",
+                   "recapture": "지역 탈환"}
 MINIMAP_OBSERVATION_SECONDS = 45
+EFFECTS_PATH = Path(__file__).parent / "data/intel_effects.json"
+
+
+@lru_cache(maxsize=1)
+def opportunity_hints():
+    data = json.loads(EFFECTS_PATH.read_text(encoding="utf-8"))
+    if data.get("version") != 1 or not isinstance(data.get("opportunities"), dict):
+        raise ValueError("잘못된 정보 효과 데이터")
+    return data["opportunities"]
 
 
 @dataclass(frozen=True)
@@ -21,29 +34,69 @@ class OperationNote:
     departed: bool = False
     route: tuple[str, ...] = ()
     quantity: int | None = None
+    cargo: tuple[tuple[str, int], ...] = ()
     observed_at: int | None = None
     observed_position: tuple[float, float] | None = None
 
 
-def collect(play):
-    if not play.presence or play.player.hp <= 0:
+def _observed_trucks(play):
+    player, world = play.player, play.world
+    if player.position.floor != 0 or play.time < player.blinded_until:
+        return ()
+    reach = 10 + 18 * play.sky.daylight
+    if player.night_vision or player.lamp == "white":
+        reach = max(reach, 17)
+    return tuple(truck for truck in play.transports.trucks
+                 if math.dist(player.xy, (truck.x, truck.y)) <= reach
+                 and world.geometry.sight_clear(player.xy, (truck.x, truck.y), floor=0))
+
+
+def _record_truck(play, truck, *, announce=False):
+    state = play.campaign.simulation.state
+    key = truck.convoy.id
+    note = play.operation_notes.get(key, OperationNote(key))
+    point = (truck.x, truck.y)
+    if note.observed_at == state.world_time and note.observed_position == point:
+        return
+    play.operation_notes[key] = replace(note, observed_at=state.world_time, observed_position=point)
+    refresh_intelligence_view(play)
+    if announce and note.observed_at is None:
+        play.message = "차량 목격 · 마지막 위치가 정보 노트에 기록됨"
+
+
+def observe_visible(play):
+    """직접 보이는 수송대만 낮은 빈도로 마지막 위치를 갱신한다."""
+    if not play.world.campaign_map or play.time < getattr(play, "_observe_again_at", 0):
+        return
+    play._observe_again_at = play.time + 2
+    for truck in _observed_trucks(play):
+        _record_truck(play, truck, announce=True)
+
+
+def collect(play, *, site=None, truck=None):
+    if not play.world.campaign_map or play.player.hp <= 0:
         return
     player, world = play.player, play.world
     if play.time < player.blinded_until:
         play.message = "확인할 수 있는 작전 기록이나 차량이 없습니다"
         return
     state = play.campaign.simulation.state
-    site = nearby_facility(world, player.xy)
-    if (site and site["kind"] in {"warehouse", "hq"}
+    explicit_site = site is not None
+    site = site if site is not None else nearby_facility(world, player.xy)
+    if (truck is None and site and site["kind"] in {"warehouse", "hq", "comms"}
             and state.facilities[site["campaign_id"]].damage < 100
             and state.nodes[site["service_node"]].position.floor == player.position.floor
+            and math.dist(player.xy, site["terminal"]) <= 1.8
             and world.geometry.sight_clear(player.xy, site["terminal"], floor=player.position.floor)):
         key = site["campaign_id"]
         departures = {event.operation_id: event.time for event in state.events if event.kind == "depart"}
         count = 0
         for operation in state.active_operations():
+            endpoints = (state.facilities.get(name) for name in (operation.origin_id, operation.destination_id))
+            regional = any(item is not None and item.region_id == state.facilities[key].region_id for item in endpoints)
             if (operation.kind not in OPERATION_NAMES or operation.phase not in {"loading", "outbound", "unloading", "working"}
-                    or key not in {operation.origin_id, operation.destination_id}):
+                    or key not in {operation.origin_id, operation.destination_id}
+                    and not (site["kind"] == "comms" and regional)):
                 continue
             note = play.operation_notes.get(operation.id, OperationNote(operation.id))
             quantity = None
@@ -52,39 +105,36 @@ def collect(play):
             elif operation.kind == "equipment":
                 reservation = state.reservations.get(operation.id)
                 quantity = (reservation.cargo if reservation else operation.cargo)["night_gear"]
+            reservation = state.reservations.get(operation.id)
+            cargo = reservation.cargo if reservation else operation.cargo
             departed = operation.departed_at is not None
             play.operation_notes[operation.id] = replace(
                 note, source=key, recorded_at=state.world_time, departed=departed,
                 departure_at=operation.departed_at if departed else departures.get(operation.id),
-                route=tuple(operation.route), quantity=quantity)
+                route=tuple(operation.route), quantity=quantity,
+                cargo=tuple((name, amount) for name, amount in cargo.items() if amount))
             count += 1
         if count:
             refresh_intelligence_view(play)
-            play.message = f"작전 기록 {count}건 확보 · I 정보 노트"
+            play.message = f"작전 기록 {count}건 확보 · 정보 노트에서 확인"
             return
+        if explicit_site:
+            play.message = "이 단말에 현재 확인할 작전 기록이 없습니다"
+            return
+    elif explicit_site:
+        play.message = "이 단말의 작전 기록을 확인할 수 없습니다"
+        return
 
     if player.position.floor != 0:
         play.message = "확인할 수 있는 작전 기록이나 차량이 없습니다"
         return
-    sky = play.sky
-    reach = 10 + 18 * sky.daylight
-    if player.night_vision or player.lamp == "white":
-        reach = max(reach, 17)
-    nearby = []
-    for truck in play.transports.trucks:
-        point = (truck.x, truck.y)
-        distance = math.dist(player.xy, point)
-        if distance <= reach and world.geometry.sight_clear(player.xy, point, floor=0):
-            nearby.append((distance, truck.id, truck))
-    if not nearby:
+    nearby = (truck,) if truck is not None else _observed_trucks(play)
+    if not nearby or truck is not None and truck not in _observed_trucks(play):
         play.message = "확인할 수 있는 작전 기록이나 차량이 없습니다"
         return
-    truck = min(nearby)[2]
-    key = truck.convoy.id
-    note = play.operation_notes.get(key, OperationNote(key))
-    play.operation_notes[key] = replace(note, observed_at=state.world_time, observed_position=(truck.x, truck.y))
-    refresh_intelligence_view(play)
-    play.message = "차량 관측 위치 기록 · I 정보 노트"
+    truck = min(nearby, key=lambda item: (math.dist(player.xy, (item.x, item.y)), item.id))
+    _record_truck(play, truck)
+    play.message = "차량 관측 위치 기록 · 정보 노트에서 확인"
 
 
 def refresh_intelligence_view(play):
@@ -133,18 +183,26 @@ def restore_notes(state, rows):
     for row in rows:
         point = row["observed_position"]
         note = OperationNote(**{**row, "route": tuple(row["route"]),
+                                "cargo": tuple(tuple(item) for item in row.get("cargo", ())),
                                 "observed_position": tuple(point) if point is not None else None})
         op = state.operations[note.operation_id]
+        source = state.facilities.get(note.source) if note.source is not None else None
+        endpoints = (state.facilities.get(name) for name in (op.origin_id, op.destination_id))
+        regional_source = (source is not None and "communication" in source.capabilities
+                           and any(item is not None and item.region_id == source.region_id for item in endpoints))
         if (note.operation_id in result or type(note.departed) is not bool
-                or note.source is not None and (note.source not in state.facilities
-                                                or note.source not in {op.origin_id, op.destination_id})
+                or note.source is not None and (source is None
+                                                or note.source not in {op.origin_id, op.destination_id}
+                                                and not regional_source)
                 or any(type(value) is not int or not 0 <= value <= state.world_time
                        for value in (note.recorded_at, note.observed_at) if value is not None)
                 or note.departure_at is not None and (type(note.departure_at) is not int or note.departure_at < 0)
                 or note.quantity is not None and (type(note.quantity) is not int or note.quantity < 0)
+                or any(len(item) != 2 or item[0] not in state.resource_priority
+                       or type(item[1]) is not int or item[1] < 0 for item in note.cargo)
                 or (note.recorded_at is None) != (note.source is None)
                 or note.source is None and (note.route or note.departure_at is not None or note.departed
-                                             or note.quantity is not None)
+                                             or note.quantity is not None or note.cargo)
                 or (note.observed_at is None) != (point is None)
                 or note.recorded_at is None and note.observed_at is None
                 or any(node not in state.nodes for node in note.route)

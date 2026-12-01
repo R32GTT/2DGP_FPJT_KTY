@@ -10,8 +10,9 @@ import pico2d as pico
 
 from campaign.clock import world_clock
 from .geometry import Rect
-from .inventory import BAG_LIMIT
-from .intelligence import MINIMAP_OBSERVATION_SECONDS, OPERATION_NAMES, observed_vehicles, sorted_notes
+from .inventory import BAG_LIMIT, CARGO_ITEMS
+from .intelligence import (MINIMAP_OBSERVATION_SECONDS, OPERATION_NAMES, observed_vehicles,
+                           opportunity_hints, sorted_notes)
 from .map_batch import MapBatch, map_colliders, map_rectangles, map_roads
 from .map_navigation import INTEL_SIDEBAR, MapNavigation, RESPAWN_SIDEBAR
 from .minimap_image import MINIMAP_SCALE, build_minimap_image
@@ -987,3 +988,7 @@ class HUD:
             self.backend.TTF_CloseFont(font.font)
         self.fonts.clear()
         self.scaled_fonts.clear()
+            if note.cargo:
+                cargo = [f"{CARGO_ITEMS[name][0]} {amount}" for name, amount in note.cargo]
+                details.extend("화물  " + " · ".join(cargo[offset:offset + 2])
+                               for offset in range(0, len(cargo), 2))

@@ -22,7 +22,7 @@ from .interactions import (
 )
 from .geometry import Rect
 from .inventory import AMMUNITION, C4, MULTITOOL, NIGHT_KIT, PICKUP_REACH, FieldInventory, weapon_slots
-from .intelligence import refresh_intelligence_view
+from .intelligence import observe_visible, refresh_intelligence_view
 from .lighting import Light, OPTICS_MODES, actor_optics, beam_end, incident_light, sky_at
 from .perception import SIGHT_RANGE
 from .roster import CampaignRoster
@@ -887,6 +887,7 @@ class PlaySimulation:
         else:
             self.message = "문 닫힘" if collider.active else "문 열림"
             self.events.emit("door_changed", self.time, self.player, door=collider.id, closed=collider.active)
+        observe_visible(self)
             self.events.emit("noise", self.time, self.player, radius=4, strength=0.25, reason="door")
 
     def restock_range(self):
