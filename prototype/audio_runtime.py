@@ -1,4 +1,4 @@
-"""Single-owner audio thread: game objects never enter OpenAL or decoder code."""
+"""Single-owner audio thread: game objects never enter native audio code."""
 
 from collections import deque
 import heapq
@@ -42,10 +42,20 @@ class AudioController:
         self.stopping = Event()
         self.ready = Event()
         self.error = None
+        self.native_engine = None
+        self.backend = "fmod"
+        self.worker = None
         self._simulation = None
         self._next_snapshot = 0.0
         self._shots = deque()
         self._pressure_at = 0.0
+        from .fmod_native import FmodEngine
+        try:
+            self.native_engine = FmodEngine(max_voices=128)
+        except Exception as error:
+            self.error = f"FMOD initialization failed: {type(error).__name__}: {error}"
+            self.ready.set()
+            return
         self.worker = Thread(target=self._run, name="audio-control", daemon=True)
         self.worker.start()
         self._send(("settings", settings.audio_theme, dict(settings.music_slots),
@@ -157,13 +167,15 @@ class AudioController:
             self.commands.put_nowait(("stop",))
         except Full:
             pass
-        self.worker.join(timeout=2)
+        if self.worker is not None:
+            self.worker.join(timeout=2)
+        if self.native_engine is not None and (self.worker is None or not self.worker.is_alive()):
+            self.native_engine.close()
 
     def _run(self):
         try:
-            from openal_py import AudioEngine
-            with AudioEngine(max_voices=128) as engine:
-                runtime = _Runtime(engine, self.catalog, self.commands, self.stopping)
+            with self.native_engine.worker_context():
+                runtime = _Runtime(self.native_engine, self.catalog, self.commands, self.stopping)
                 self.ready.set()
                 runtime.run()
         except Exception as error:
@@ -178,13 +190,6 @@ class _Runtime:
         for key, spec in catalog.sfx.items():
             if spec.file.is_file():
                 self.samples[key] = engine.load(spec.file, mono=spec.spatial)
-        self.filter = None
-        with engine.activate() as context:
-            from openal_py import DistanceModel
-            context.distance_model = DistanceModel.NONE
-            if engine.device.supports("ALC_EXT_EFX"):
-                from openal_py import FilterType
-                self.filter = context.create_filter(FilterType.LOWPASS, gain=1.0, gain_hf=1.0)
         self.listener = (0.0, 0.0)
         self.floor = 0
         self.scene = "menu"
@@ -236,11 +241,6 @@ class _Runtime:
                     self.decoder_candidate[1].close()
                 for voice in self.loops.values():
                     voice.stop()
-                if self.filter is not None:
-                    # Engine closure releases voices before the filter.
-                    for voice in self.engine.voices:
-                        voice.source.direct_filter = None
-                    self.filter.close()
 
     def _command(self, command, now):
         kind = command[0]
@@ -322,27 +322,7 @@ class _Runtime:
             if self.decoder_candidate is None or self.decoder_candidate[0] != path:
                 if self.decoder_candidate is not None:
                     self.decoder_candidate[1].close()
-                from .audio_stream import AsyncMusicDecoder
-                self.decoder_candidate = (path, AsyncMusicDecoder(path))
-
-    def _prepare_music(self, decoder):
-        from openal_py import StreamingSource
-        with self.engine.activate() as context:
-            stream = StreamingSource(context, decoder, chunk_frames=4096,
-                                     queue_depth=8, close_decoder=True)
-            try:
-                stream.source.relative = True
-                stream.source.position = (0.0, 0.0, -1.0)
-                stream.source.rolloff_factor = 0.0
-                if self.filter is not None:
-                    stream.source.direct_filter = self.filter
-                stream.source.gain = 0.0
-                stream.play()
-                stream.pause()
-                return stream
-            except Exception:
-                stream.close()
-                raise
+                self.decoder_candidate = (path, self.engine.prepare_stream(path))
 
     def _start_music(self, path, slot, now):
         if self.prefetched is None or self.prefetched[0] != path:
@@ -360,23 +340,17 @@ class _Runtime:
     def _tick(self, now, delta):
         if self.decoder_candidate is not None:
             path, decoder = self.decoder_candidate
-            if decoder.ready.is_set() and decoder.error is not None:
+            try:
+                if decoder.ready:
+                    self.prefetched = (path, decoder)
+                    self.decoder_candidate = None
+            except Exception:
                 decoder.close()
                 self.decoder_candidate = None
                 self.music_request = None
-            elif decoder.ready.is_set() and decoder.buffered_chunks >= 8:
-                self.decoder_candidate = None
-                try:
-                    self.prefetched = (path, self._prepare_music(decoder))
-                except Exception:
-                    decoder.close()
-                    self.music_request = None
         target = 1.0 if self.paused else 0.0
         self.muffle += max(-delta / 0.22, min(delta / 0.22, target - self.muffle))
-        if self.filter is not None:
-            with self.engine.activate():
-                self.filter.gain = 1.0 - 0.35 * self.muffle
-                self.filter.parameters["gain_hf"] = 1.0 - 0.85 * self.muffle
+        self.engine.set_muffle(self.muffle)
         if not self.paused:
             while self.scheduled and self.scheduled[0][0] <= self.world_clock:
                 _, _, key, position, floor, immediate = heapq.heappop(self.scheduled)
@@ -393,17 +367,17 @@ class _Runtime:
         with self.engine.activate():
             for row in list(self.music):
                 stream = row["stream"]
+                if row["fade_out"] is None:
+                    fade = min(1.0, (now - row["started"]) / 1.5)
+                else:
+                    fade = max(0.0, 1.0 - (now - row["fade_out"]) / 1.5)
+                stream.source.gain = self.music_volume * fade
                 try:
                     stream.update()
                 except Exception:
                     stream.close()
                     self.music.remove(row)
                     continue
-                if row["fade_out"] is None:
-                    fade = min(1.0, (now - row["started"]) / 1.5)
-                else:
-                    fade = max(0.0, 1.0 - (now - row["fade_out"]) / 1.5)
-                stream.source.gain = self.music_volume * fade
                 if row["fade_out"] is not None and fade == 0.0:
                     stream.close()
                     self.music.remove(row)
@@ -431,14 +405,14 @@ class _Runtime:
                 if loop_voice is victim:
                     del self.loops[identifier]
         try:
-            voice = self.engine.play(self.samples[key], gain=gain * self.sfx_volume,
-                                     position=(pan * 1.5, 0, -1), relative=True, looping=looping)
+            options = {"gain": gain * self.sfx_volume,
+                       "position": (pan * 1.5, 0, -1), "relative": True, "looping": looping}
+            options["group"] = "ui" if key in {"ui", "inventory"} else "world"
+            voice = self.engine.play(self.samples[key], **options)
         except Exception:
             return None
         with self.engine.activate():
             voice.source.rolloff_factor = 0.0
-            if self.filter is not None and key not in {"ui", "inventory"}:
-                voice.source.direct_filter = self.filter
         self.voice_priority[voice] = spec.priority
         return voice
 

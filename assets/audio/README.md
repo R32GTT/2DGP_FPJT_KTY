@@ -1,5 +1,9 @@
 # 오디오 파일 교체
 
+오디오 엔진은 개발 중 저장소 루트의 `fmod.dll`(FMOD Core 2.04, Windows x64)을 직접 로드합니다. 이 DLL은 Git에서 추적하지 않습니다. 다른 개발 PC에서 소스로 실행할 때는 DLL을 별도로 준비해야 하며, `prototype/requirements.txt`만으로는 설치되지 않습니다. FMOD Studio API와 `.bank` 파일은 필요하지 않습니다. 다른 운영체제나 32비트 Python은 이 DLL로 실행할 수 없습니다.
+
+나중에 PyInstaller 단일 EXE를 만들 때는 빌드 PC의 DLL을 `--add-binary "fmod.dll:."`로 번들 루트에 넣어야 합니다. 실행 시에는 PyInstaller가 푼 번들 안의 DLL 경로를 사용하므로 사용자에게 DLL을 별도 파일로 전달할 필요가 없습니다. 음원 등 다른 데이터 파일의 포함 방식과 실제 EXE 기동 검사는 패키징 작업 때 함께 확인해야 합니다.
+
 `catalog.json`은 효과음과 음악 테마의 목록입니다. 현재 들어 있는 WAV/OGG는 실행 확인을 위한 원본 제작 임시 음원입니다. 파일을 교체하거나 테마를 추가해도 Python 코드를 수정할 필요가 없습니다.
 
 - `music` 폴더에 WAV, OGG, MP3, FLAC 곡을 넣고 게임을 재시작하면 설정 → 오디오에서 슬롯별로 선택할 수 있습니다. 선택한 곡은 준비가 끝나면 즉시 교차 페이드로 적용됩니다.
