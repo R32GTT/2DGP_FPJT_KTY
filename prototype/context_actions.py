@@ -6,8 +6,8 @@ import json
 import math
 from pathlib import Path
 
-from .geometry import Rect
-from .interactions import _reachable_terminal, use_road_control, use_facility
+from .geometry import Rect, segment_distance
+from .interactions import _reachable_terminal, use_facility
 from .inventory import C4, MULTITOOL, CARGO_ITEMS, PICKUP_REACH
 from .intelligence import (ENEMY_DOCUMENT_REACH, collect as collect_intel,
                            collect_enemy_document)
@@ -47,6 +47,9 @@ def nearby_actions(play):
     """주변 대상과 가방의 현장 행동이 제공하는 동작을 빠짐없이 모은다."""
     if play.player.hp <= 0:
         return ()
+    if play.transports.player_vehicle_id is not None:
+        return (ContextAction(("vehicle_exit", play.transports.player_vehicle_id),
+                              definitions()["labels"]["vehicle_exit"], "vehicle_exit", None),)
     world, point = play.world, play.player.xy
     data = definitions()
     labels = data["labels"]
@@ -57,11 +60,10 @@ def nearby_actions(play):
         if collider.kind == "door" and math.dist(point, center) <= 1.8:
             label = labels["door_close" if not collider.active else "door_open"]
             actions.append(ContextAction(("door", collider.id), label, "door", collider.id))
-    for control in world.road_controls:
-        if _reachable_terminal(world, point, control["position"], 1.8):
-            blocked = play.campaign.simulation.state.roads[control["road"]].blocked
-            label = labels["road_open" if blocked else "road_block"].format(name=control["name"])
-            actions.append(ContextAction(("road", control["road"]), label, "road", control))
+    if (play.player.position.floor == 0 and play.inventory.carried.get(C4)
+            and any(segment_distance(*point, *segment) <= 2.5 for segment in play.road_segments)
+            and all(math.dist(point, charge) >= 1.5 for charge in play.road_charges)):
+        actions.append(ContextAction(("road_charge",), labels["road_charge"], "road_charge", None))
     state = play.campaign.simulation.state
     for site in world.facilities:
         if _reachable_terminal(world, point, site["terminal"], 1.8):
@@ -118,6 +120,12 @@ def nearby_actions(play):
             actions.append(ContextAction(("enemy_document", actor_id), labels["enemy_document"],
                                          "enemy_document", actor_id))
     for truck in play.transports.trucks:
+        trip = play.transports.trips.get(truck.convoy.id)
+        if (truck.stopped and trip is not None and play.transports.poses[truck.id].engine_hp > 0
+                and math.dist(point, (truck.x, truck.y)) <= 4
+                and all(actor.hp <= 0 or actor.id in trip.exits for actor in truck.crew[:2])):
+            actions.append(ContextAction(("vehicle_enter", truck.id), labels["vehicle_enter"],
+                                         "vehicle_enter", truck.id))
         if (play.player.position.floor == 0 and math.dist(point, (truck.x, truck.y)) <= 6
                 and world.geometry.sight_clear(point, (truck.x, truck.y), floor=0)):
             actions.append(ContextAction(("vehicle_intel", truck.id), labels["vehicle_intel"],
@@ -130,8 +138,12 @@ def execute(play, action):
         return
     if action.kind == "door":
         play.use_door(action.target)
-    elif action.kind == "road":
-        play.message = use_road_control(play.campaign, action.target)
+    elif action.kind == "road_charge":
+        play.plant_road_charge()
+    elif action.kind == "vehicle_enter":
+        play.message = "운전석 탑승 · 이동키로 운전" if play.transports.board_player(action.target) else "탑승할 수 없음"
+    elif action.kind == "vehicle_exit":
+        play.message = "차량에서 내림" if play.transports.exit_player() else "차량을 멈춘 뒤 내릴 수 있음"
     elif action.kind == "intel":
         collect_intel(play, site=action.target)
     elif action.kind == "vehicle_intel":

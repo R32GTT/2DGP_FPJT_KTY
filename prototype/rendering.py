@@ -410,17 +410,17 @@ class Renderer:
         lights = tuple(simulation.light_sources(sky, floor, infrared=night_vision))
         flash_left = player.blinded_until - simulation.time
         if world.campaign_map:
-            roads = simulation.campaign.simulation.state.roads
-            for control in world.road_controls:
-                marker = Rect(*control["position"], 0, 0).expanded(0.24)
+            for point in simulation.road_charges:
+                marker = Rect(point[0] - 0.2, point[1] - 0.2, 0.4, 0.4)
                 if view.visible(marker):
-                    self._rect(view, marker, (219, 100, 69) if roads[control["road"]].blocked else (238, 197, 92))
-                    self._rect(view, marker, (47, 52, 48), filled=False)
+                    self._rect(view, marker, (239, 179, 64))
             parked = [(x, y) for x, y, _ in simulation.campaign.parked(simulation.roster.active_nodes)
                       if view.visible(Rect(x - 2.8, y - 1.2, *TRUCK_SIZE))]
             moving = [truck for truck in simulation.transports.display_trucks if view.visible(truck.bounds)]
+            wrecks = [wreck for wreck in simulation.transports.wrecks.values() if view.visible(wreck.bounds)]
             poses = [(*position, 0.0) for position in parked]
             poses.extend((truck.x, truck.y, truck.heading) for truck in moving)
+            poses.extend((wreck.x, wreck.y, wreck.heading) for wreck in wrecks)
             alphas = ((1.0,) * len(poses) if debug else (0.0,) * len(poses) if flash_left > 0
                       else self._vehicle_visibility(world, player, poses, sky, lights, night_vision))
             last_alpha = 1.0
@@ -440,7 +440,8 @@ class Renderer:
                     self.truck.opacify(alpha)
                     last_alpha = alpha
                 x, y = view.pico(truck.x, truck.y)
-                self.truck.rotate_draw(-truck.heading, x, y, TRUCK_SIZE[0] * view.scale, TRUCK_SIZE[1] * view.scale)
+                self.truck.rotate_draw(-truck.heading, x, y,
+                                       truck.size[0] * view.scale, truck.size[1] * view.scale)
                 convoy_id = truck.convoy.id
                 if (alpha >= 0.35 and convoy_id not in labeled_convoys
                         and math.dist(player.xy, (truck.x, truck.y)) <= 18):
@@ -469,7 +470,16 @@ class Renderer:
                             px, py = truck.world_point(1.95, side)
                             self._rect(view, Rect(px - 0.09, py - 0.09, 0.18, 0.18),
                                        (255, 168, 92) if seat == 0 else (137, 201, 210))
+            for wreck, alpha in zip(wrecks, alphas[len(parked) + len(moving):]):
+                if alpha == 0:
+                    continue
+                self.truck.opacify(alpha * 0.55)
+                self.truck.rotate_draw(-wreck.heading, *view.pico(wreck.x, wreck.y),
+                                       wreck.size[0] * view.scale, wreck.size[1] * view.scale)
+                self._rect(view, wreck.bounds, (202, 67, 51, round(alpha * 180)), filled=False)
             if last_alpha != 1.0:
+                self.truck.opacify(1.0)
+            elif wrecks:
                 self.truck.opacify(1.0)
         search_counts = None
         if debug:
@@ -479,6 +489,8 @@ class Renderer:
         candidates = []
         threat_candidates = []
         for actor in (*simulation.guards, player):
+            if actor is player and simulation.transports.player_vehicle_id is not None:
+                continue
             brain = simulation.ai.brains.get(actor.id)
             if brain is not None and not debug:
                 threat_candidates.append((actor, brain))

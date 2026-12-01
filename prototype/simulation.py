@@ -17,8 +17,8 @@ from .feedback import Feedback
 from .movement import move_actor
 from .interactions import (
     _emit_sabotage,
-    disable_watch_post, exchange_safehouse_weapon, nearby_facility, nearby_road_control,
-    nearby_watch_post, use_facility, use_road_control,
+    disable_watch_post, exchange_safehouse_weapon, nearby_facility,
+    nearby_watch_post, use_facility,
 )
 from .geometry import Rect
 from .inventory import AMMUNITION, C4, MULTITOOL, NIGHT_KIT, PICKUP_REACH, FieldInventory, weapon_slots
@@ -30,6 +30,7 @@ from .supply_uses import AMMO_USES
 from .supply_stacks import build_stacks, nearby_stack
 from .throwables import Activation, BURST_SECONDS, SmokeCloud, Throwables
 from .transport import TransportCrew
+from .vehicle_specs import vehicle_rules
 from .campaign_presence import CampaignPresence
 from .weapons import WeaponState, load_attachments, load_weapons
 from .world import DEFAULT_SCENE, World
@@ -117,6 +118,12 @@ class PlaySimulation:
         new_campaign = campaign is None
         campaign = create_campaign(self.world) if new_campaign else campaign
         self.campaign = CampaignBridge(campaign, self.world.data["campaign_facility"])
+        state = self.campaign.simulation.state
+        for profile in {vehicle.profile for vehicle in state.vehicles.values()}:
+            vehicle_rules(profile)
+        self.road_segments = tuple((state.nodes[road.start].position.x, state.nodes[road.start].position.y,
+                                    state.nodes[road.end].position.x, state.nodes[road.end].position.y)
+                                   for road in state.roads.values())
         self.roster = CampaignRoster(self.campaign, self.guard_records, self.world)
         self.roster.materialized = materialized
         self.roster.track_player(self.player.xy)
@@ -146,6 +153,7 @@ class PlaySimulation:
         self.presence = (CampaignPresence(self.world, self.campaign, self.roster, self.ai, weapon_roles)
                          if self.world.data.get("generation") else None)
         self.transports = TransportCrew(self.world, self.campaign, self.roster, self.ai, weapon_roles["escort"], self.events)
+        self.transports.player = self.player
         campaign.recapture_ready = self.transports.recapture_ready
         self.combat = Combat(self.events, self.transports)
         self.time, self.footstep_at = float(campaign.state.world_time), 0.0
@@ -166,6 +174,7 @@ class PlaySimulation:
         self.facility_interaction = None
         self.interaction_latched = False
         self.planted_charges = {}
+        self.road_charges = []
         if new_campaign and self.presence and campaign.state.player_stock["night_gear"]:
             self.inventory.carried[NIGHT_KIT] = campaign.state.player_stock["night_gear"]
         self.throwables = Throwables(self.inventory.throwable_specs)
@@ -303,6 +312,8 @@ class PlaySimulation:
         self.ai.receive(self.guards, events)
         self.feedback.receive(events)
         if any(event.kind == "killed" and event.source == "player" for event in events):
+            if self.transports.player_vehicle_id is not None:
+                self.transports.exit_player(force=True)
             self._drop_equipment()
             self.message = "전투 불능 — 안전가옥을 선택해 무장 없이 복귀"
 
@@ -425,8 +436,7 @@ class PlaySimulation:
                 site = selected.target
                 at_watch = selected.kind == "watch"
                 stock_resource = selected.resource
-            elif (nearby_road_control(self.world, self.player.xy) is not None
-                    or self.inventory.nearby(self.dropped) is not None):
+            elif self.inventory.nearby(self.dropped) is not None:
                 self.facility_interaction = None
                 return
             else:
@@ -504,10 +514,11 @@ class PlaySimulation:
             self.message = use_facility(self, site, sabotage=True, method=mode)
 
     def detonate_charges(self):
-        if self.player.hp <= 0 or not self.planted_charges:
+        if self.player.hp <= 0 or not (self.planted_charges or self.road_charges):
             self.message = "설치된 C4 없음"
             return
         charges, self.planted_charges = self.planted_charges, {}
+        road_charges, self.road_charges = self.road_charges, []
         for charge_id, floor in sorted(charges.items()):
             at_watch = charge_id.endswith("#watch")
             site_id, _, stock_resource = charge_id.partition("#stock:")
@@ -532,9 +543,27 @@ class PlaySimulation:
                                                     self.time, self.player.team))
             self.combat.blast(self.world, point, floor, frag.effect.radius,
                               (self.player, *self.guards), self.time, self.player.id)
+            if floor == 0:
+                self.transports.blast_vehicles(point, frag.effect.radius)
             self.events.emit_at("explosion_audio", self.time, self.player.id, point,
                                 {"floor": floor, "team": self.player.team})
-        self.message = f"C4 {len(charges)}개 원격 기폭"
+        for point in road_charges:
+            frag = self.throwables.specs["frag"]
+            self.throwable_bursts.append(Activation(frag, self.player.id, 0, point,
+                                                    self.time, self.player.team))
+            self.combat.blast(self.world, point, 0, frag.effect.radius,
+                              (self.player, *self.guards), self.time, self.player.id)
+            self.transports.blast_vehicles(point, frag.effect.radius)
+            self.events.emit_at("explosion_audio", self.time, self.player.id, point,
+                                {"floor": 0, "team": self.player.team})
+        self.message = f"C4 {len(charges) + len(road_charges)}개 원격 기폭"
+
+    def plant_road_charge(self):
+        if self.player.hp <= 0 or self.player.position.floor != 0 or not self.inventory.carried.get(C4):
+            return
+        self.inventory._remove(self.inventory.carried, C4, 1)
+        self.road_charges.append(self.player.xy)
+        self.message = "도로에 C4 설치 · 원격 기폭 대기"
 
     def _drop_equipment(self):
         self.cancel_reload()
@@ -707,6 +736,8 @@ class PlaySimulation:
                             {"floor": activation.floor, "team": activation.team})
         self.combat.blast(self.world, activation.position, activation.floor, activation.spec.effect.radius,
                           (self.player, *self.guards), self.time, activation.source)
+        if activation.floor == 0:
+            self.transports.blast_vehicles(activation.position, activation.spec.effect.radius)
 
     def _update_throwables(self):
         if self.throwable_bursts:
@@ -759,6 +790,8 @@ class PlaySimulation:
         self.time += FIXED_DT
         self._expire_alarms()
         self.world.update_chunks(self.player.xy, self._chunk_velocity)
+        vehicle_previous = self.player.xy
+        self.transports.advance(FIXED_DT, direction if self.transports.player_vehicle_id else (0, 0))
         if trigger_pressed and self.player.weapon is not None and self.player.weapon.reloading:
             self.cancel_reload()
         if aim_offset is not None and self.player.hp > 0:
@@ -775,7 +808,7 @@ class PlaySimulation:
                     key = f"ammo:{actor.weapon.spec.ammo_type}"
                     actor.inventory[key] = actor.inventory.get(key, 0) + actor.weapon.reserve
                     actor.weapon.reserve = 0
-        previous = self.player.xy
+        previous = vehicle_previous
         player_motion = 1.0
         self._chunk_velocity = (0.0, 0.0)
         if self.player.hp > 0:
@@ -783,14 +816,16 @@ class PlaySimulation:
             speed *= self.inventory.movement_multiplier
             if self.player.weapon is not None and self.player.weapon.reloading:
                 speed *= self.player.weapon.spec.reload_move_multiplier
-            move_actor(self.player, direction, self.world, FIXED_DT, speed=speed,
-                       vehicle_blocked=self.transports.blocks_movement)
+            if self.transports.player_vehicle_id is None:
+                move_actor(self.player, direction, self.world, FIXED_DT, speed=speed,
+                           vehicle_blocked=self.transports.blocks_movement)
             self._chunk_velocity = ((self.player.xy[0] - previous[0]) / FIXED_DT,
                                     (self.player.xy[1] - previous[1]) / FIXED_DT)
             moved = math.dist(previous, self.player.xy)
             if moved > 0.001:
                 player_motion = 0.72 if walking else 1.25 if sprint else 1.0
-            if moved > 0.001 and self.time >= self.footstep_at:
+            if (self.transports.player_vehicle_id is None and moved > 0.001
+                    and self.time >= self.footstep_at):
                 self.events.emit("footstep", self.time, self.player)
                 if not walking:
                     self.events.emit("noise", self.time, self.player, radius=12 if sprint else 5,
@@ -801,7 +836,8 @@ class PlaySimulation:
                     FIXED_DT, aiming=aiming, movement_speed_mps=moved / FIXED_DT,
                     sprinting=sprint and not walking)
         self._update_throwables()
-        self.update_facility_interaction(interact_held and direction == (0, 0) and not firing,
+        self.update_facility_interaction(interact_held and direction == (0, 0) and not firing
+                                         and self.transports.player_vehicle_id is None,
                                          alternate=interact_alternate, selected=context_action)
         self._dispatch()
         self._player_exposure = None
@@ -849,7 +885,8 @@ class PlaySimulation:
                     self.reload(actor)
         self.combat.prepare([self.player, *self.guards], FIXED_DT)
         weapon = self.player.weapon
-        if firing and weapon is not None and (weapon.automatic or trigger_pressed):
+        if (firing and self.transports.player_vehicle_id is None and weapon is not None
+                and (weapon.automatic or trigger_pressed)):
             self.combat.fire(self.player, self.world, self.time)
         for actor in self.guards:
             intent = intents.get(actor.id)
@@ -936,10 +973,6 @@ class PlaySimulation:
 
     def take_supplies(self):
         if self.player.hp <= 0:
-            return
-        control = nearby_road_control(self.world, self.player.xy)
-        if control is not None:
-            self.message = use_road_control(self.campaign, control)
             return
         if self.inventory.nearby(self.dropped) is not None:
             self.message = "가방에서 바닥 무기를 선택하세요"

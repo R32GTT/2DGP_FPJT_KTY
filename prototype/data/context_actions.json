@@ -3,8 +3,9 @@
   "labels": {
     "door_open": "문 열기",
     "door_close": "문 닫기",
-    "road_block": "{name} · 수송 차단",
-    "road_open": "{name} · 수송 재개",
+    "road_charge": "도로에 C4 설치",
+    "vehicle_enter": "운전석 탑승",
+    "vehicle_exit": "차량에서 내리기",
     "intel": "{name} · 작전 기록 확인",
     "vehicle_intel": "수송 차량 · 현장 관측 기록",
     "enemy_document": "적 병사 · 소지 문서 수색",

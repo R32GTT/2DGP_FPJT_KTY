@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "base": {
+    "size": [5.6, 2.4],
+    "body": [-2.6, -1.0, 5.2, 2.0],
+    "windshield": [1.75, -0.46, 0.46, 0.92],
+    "driver_seat": [1.8, -0.28],
+    "passenger_seat": [1.8, 0.28],
+    "cargo_point": [-2.6, 0],
+    "convoy_gap": 0.8,
+    "exit_positions": [[0.6, -1.6], [0.6, 1.6], [-0.6, -1.6], [-0.6, 1.6],
+                       [1.5, -2.3], [1.5, 2.3], [-1.5, -2.3], [-1.5, 2.3],
+                       [3.4, -1.6], [3.4, 1.6], [-3.4, -1.6], [-3.4, 1.6],
+                       [4.5, -2.3], [4.5, 2.3], [-4.5, -2.3], [-4.5, 2.3]],
+    "acceleration": 4.0,
+    "braking": 8.0,
+    "turn_rate": 1.15,
+    "collision_padding": 0.85,
+    "engine_hp": 70,
+    "hull_hp": 180,
+    "engine_start_x": 0.8,
+    "blast_radius": 4.0
+  },
+  "profiles": {
+    "truck": {},
+    "troop_truck": {"hull_hp": 160},
+    "external_truck": {"hull_hp": 200}
+  }
+}

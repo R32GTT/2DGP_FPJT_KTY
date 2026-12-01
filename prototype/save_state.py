@@ -12,7 +12,8 @@ from .intelligence import refresh_intelligence_view, restore_notes
 from .perception import Knowledge
 from .simulation import RegionAlarm
 from .supply_uses import EQUIPMENT_USES
-from .transport import Trip
+from .transport import Trip, VehiclePose, Wreck
+from .vehicle_specs import vehicle_rules
 from .weapons import WeaponState
 
 
@@ -110,6 +111,10 @@ def capture(play):
                             "exits": trip.exits, "stopped_at": trip.stopped_at}
                       for key, trip in play.transports.trips.items()},
             "dropped": [[point, weapons(loadout)] for point, loadout in play.dropped],
+            "road_charges": play.road_charges,
+            "vehicle_poses": {key: vars(pose) for key, pose in play.transports.poses.items()},
+            "vehicle_wrecks": {key: vars(wreck) for key, wreck in play.transports.wrecks.items()},
+            "player_vehicle_id": play.transports.player_vehicle_id,
             "safehouse_stash": {key: weapons({weapon.spec.id: weapon})
                                 for key, weapon in play.safehouse_stash.items()},
             "planted_charges": play.planted_charges,
@@ -144,6 +149,7 @@ def restore(play, row):
             raise ValueError("잘못된 지역 경보 상태")
         play.alarms[key] = RegionAlarm(position, until, report)
     play.player = restore_actor(row["player"], play.specs, play.throwables.specs)
+    play.transports.player = play.player
     play.respawn_site_id = row.get("respawn_site_id")
     if play.respawn_site_id is not None and (play.respawn_target is None or play.respawn_site_id not in play.respawn_sites):
         raise ValueError("잘못된 안전가옥 복귀 지점")
@@ -202,6 +208,31 @@ def restore(play, row):
     play.transports.trips = {key: Trip({vid: [roster.by_id[aid] for aid in crew] for vid, crew in trip["seats"].items()},
                                       {aid: tuple(point) for aid, point in trip["exits"].items()}, trip["stopped_at"])
                              for key, trip in row["trips"].items()}
+    poses = row.get("vehicle_poses", {})
+    wrecks = row.get("vehicle_wrecks", {})
+    if (not isinstance(poses, dict) or not isinstance(wrecks, dict)
+            or any(key not in state.vehicles or state.vehicles[key].status == "destroyed"
+                   or not all(math.isfinite(value) for value in pose.values())
+                   or not 0 <= pose["engine_hp"] <= vehicle_rules(state.vehicles[key].profile)["engine_hp"]
+                   or not 0 <= pose["hull_hp"] <= vehicle_rules(state.vehicles[key].profile)["hull_hp"]
+                   for key, pose in poses.items())
+            or any(key not in state.vehicles or state.vehicles[key].status != "destroyed"
+                   or row_wreck["id"] != key
+                   or row_wreck.get("profile", "truck") != state.vehicles[key].profile
+                   or not all(math.isfinite(value) for value in (row_wreck["x"], row_wreck["y"], row_wreck["heading"]))
+                   for key, row_wreck in wrecks.items())):
+        raise ValueError("잘못된 차량 상태")
+    play.transports.poses = {key: VehiclePose(**pose) for key, pose in poses.items()}
+    play.transports.wrecks = {key: Wreck(**item) for key, item in wrecks.items()}
+    vehicle_id = row.get("player_vehicle_id")
+    if vehicle_id is not None and (vehicle_id not in poses or state.vehicles[vehicle_id].operation_id is None):
+        raise ValueError("잘못된 탑승 차량")
+    play.transports.player_vehicle_id = vehicle_id
+    charges = row.get("road_charges", [])
+    if (not isinstance(charges, list) or any(len(point) != 2 or not all(math.isfinite(axis) for axis in point)
+                                              for point in charges)):
+        raise ValueError("잘못된 도로 C4 상태")
+    play.road_charges = [tuple(point) for point in charges]
     play.dropped = [(tuple(point), restore_weapons(loadout, play.specs)) for point, loadout in row["dropped"]]
     for key, slot in row.get("safehouse_stash", {}).items():
         if key not in play.respawn_sites or len(slot) != 1:

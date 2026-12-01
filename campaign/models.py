@@ -109,6 +109,7 @@ class Vehicle:
     status: str = "available"
     position: Position | None = None
     troop_seats: int = 0
+    profile: str = "truck"
 
 
 @dataclass
@@ -363,7 +364,8 @@ def validate_state(state: CampaignState, *, include_history=True) -> None:
     for vehicle in state.vehicles.values():
         require(type(vehicle.capacity) is int and vehicle.capacity > 0
                 and math.isfinite(vehicle.speed_mps) and vehicle.speed_mps > 0
-                and type(vehicle.troop_seats) is int and vehicle.troop_seats >= 0, "잘못된 차량 제원")
+                and type(vehicle.troop_seats) is int and vehicle.troop_seats >= 0
+                and isinstance(vehicle.profile, str) and bool(vehicle.profile), "잘못된 차량 제원")
     for asset in (*state.units.values(), *state.vehicles.values()):
         require(asset.status in {"available", "reserved", "in_transit", "destroyed"}, "잘못된 자산 상태")
         require(asset.node_id is None or asset.node_id in state.nodes, "자산 노드 누락")

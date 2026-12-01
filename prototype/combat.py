@@ -200,6 +200,8 @@ class Combat:
                 if victim is not None and victim.team != actor.team:
                     damage = spec.damage_at(math.dist(muzzle, endpoint))
                     self._damage(victim, damage, time, vehicle_id=truck.id, incoming=angle + math.pi)
+                elif victim is None:
+                    transports.damage_vehicle(truck, spec.damage_at(math.dist(muzzle, endpoint)), endpoint)
                 break
             if target is not None and (wall is None or target[0] < wall[0]):
                 impact = False

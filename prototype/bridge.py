@@ -11,10 +11,11 @@ from campaign.simulation import Simulation
 
 from .geometry import Rect
 from .spatial import BoundsIndex
+from .vehicle_specs import vehicle_rules
 
 
 VISIBLE_PHASES = {"outbound", "returning", "unloading", "turnaround", "working", "stranded"}
-CONVOY_SPACING_M = 6.4
+CONVOY_SPACING_M = vehicle_rules()["size"][0] + vehicle_rules()["convoy_gap"]
 
 
 @dataclass(frozen=True)
@@ -247,16 +248,20 @@ class CampaignBridge:
             speed = (FOOT_SPEED_MPS if op.kind in FOOT_OPERATIONS
                      else max((state.vehicles[key].speed_mps for key in op.vehicle_ids), default=0))
             # 다음 전략 틱까지의 이동과 후속 차량의 차체를 모두 포함한다.
-            reach = (speed + CONVOY_SPACING_M * max(0, len(op.vehicle_ids) - 1)) * self._road_scale + 4
+            spacing = sum((vehicle_rules(state.vehicles[vid].profile)["size"][0]
+                           + vehicle_rules(state.vehicles[vid].profile)["convoy_gap"])
+                          for vid in op.vehicle_ids[1:])
+            reach = (speed + spacing) * self._road_scale + 4
             self._convoy_index.add(len(self._convoy_ids), Rect(x, y, 0, 0).expanded(reach), op.id)
             self._convoy_ids.append(op.id)
         self._transport_stamp = stamp
 
-    def convoys(self, seconds, *, bounds=None):
+    def convoys(self, seconds, *, bounds=None, include_ids=()):
         state = self.simulation.state
         self._index_transports()
         result = []
-        ids = self._convoy_ids if bounds is None else self._convoy_index.query(bounds)
+        ids = self._convoy_ids if bounds is None else dict.fromkeys(
+            (*self._convoy_index.query(bounds), *(key for key in include_ids if key in state.operations)))
         for key in ids:
             op = state.operations[key]
             if op.phase not in VISIBLE_PHASES:

@@ -285,6 +285,14 @@ class Simulation:
             consume(state, state.player_stock, costs, reason="player_safehouse_use")
         elif kind in {"destroy_vehicle", "damage_unit"}:
             self._damage_asset(action)
+        elif kind == "stop_transport":
+            vehicle = state.vehicles[action["vehicle_id"]]
+            operation = state.operations.get(vehicle.operation_id)
+            if (vehicle.status == "destroyed" or operation is None
+                    or operation.phase not in {"outbound", "returning"}
+                    or action["reason"] not in {"engine_disabled", "hijacked"}):
+                raise ValueError("정차시킬 수 없는 차량")
+            operation.waiting_reason = action["reason"]
         elif kind == "resume_transport":
             operation = state.operations[action["operation_id"]]
             vehicles = [vid for vid in operation.vehicle_ids if state.vehicles[vid].status != "destroyed"]

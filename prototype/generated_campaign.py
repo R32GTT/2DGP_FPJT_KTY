@@ -68,7 +68,8 @@ def build_generated_state(scene, setup=None):
                       "can_escort": False, "mobile": True}
                      for index, count in enumerate(definition.get("mobile_units", ())))
         for profile, count in definition["vehicles"].items():
-            vehicles.extend({**setup["vehicle_profiles"][profile], "id": f"{key}/{profile}/{index}", "node_id": node}
+            vehicles.extend({**setup["vehicle_profiles"][profile], "id": f"{key}/{profile}/{index}",
+                             "node_id": node, "profile": profile}
                             for index in range(count))
 
     for site in scene["planned_facilities"]:

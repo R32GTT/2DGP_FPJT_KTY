@@ -9,7 +9,7 @@ from time import perf_counter, sleep
 from .ai_scenarios import SCENARIOS
 from .context_actions import execute as execute_context_action, nearby_actions
 from .intelligence import collect as collect_intel
-from .interactions import nearby_facility, nearby_road_control, nearby_watch_post
+from .interactions import nearby_facility, nearby_watch_post
 from .simulation import FIXED_DT, PlaySimulation
 from .savegame import CampaignSaveError, DEFAULT_SAVE, QUICK_SAVE, load_game, save_game
 from .world import DEFAULT_SCENE
