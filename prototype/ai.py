@@ -59,11 +59,23 @@ class EnemyAI:
     def start_search_drill(self, actors, point):
         self.search.start_search_drill(actors, point)
 
+    @staticmethod
+    def _record_engagement(combat, point, time):
+        if point is None:
+            return
+        if time - combat.report_activity_at > config.COMBAT_REPORT_ACTIVITY_SECONDS:
+            combat.report_started_at = time
+        combat.report_activity_at, combat.report_point = time, point
+
     def receive(self, actors, events):
         noises = [event for event in events if event.kind == "noise"]
         for event in events:
             if event.kind == "weapon_fired" and event.source in self.brains:
-                self.brains[event.source].combat.fired_at = event.time
+                brain = self.brains[event.source]
+                brain.combat.fired_at = event.time
+                point = (brain.memory.last_seen if brain.memory.visible else
+                         brain.combat.return_fire_point or brain.combat.incoming or brain.memory.last_seen)
+                self._record_engagement(brain.combat, point, event.time)
             if event.kind == "pressure" and event.source in self.brains:
                 brain = self.brains[event.source]
                 memory, combat = brain.memory, brain.combat
@@ -89,12 +101,13 @@ class EnemyAI:
                 origin = event.position
                 combat.incoming = (origin[0] + math.cos(bearing) * distance, origin[1] + math.sin(bearing) * distance)
                 combat.incoming_at = event.time
+                # 실제 피격이나 지속 사격은 시각 목격이 없어도 교전 보고의 근거가 된다.
+                if engaged or event.data["hit"]:
+                    self._record_engagement(combat, combat.incoming, event.time)
                 if engaged:
                     direction_changed = (abs(math.remainder(bearing - combat.return_fire_bearing, math.tau))
                                          >= config.RETURN_FIRE_DIRECTION_CHANGE_RAD)
                     fresh_stream = event.time > combat.return_fire_until + .3
-                    if combat.return_fire_point is None or fresh_stream:
-                        combat.return_fire_started_at = event.time
                     if (combat.return_fire_point is None or
                             event.time >= combat.return_fire_reanchor_at
                             and (direction_changed or fresh_stream
@@ -381,16 +394,9 @@ class EnemyAI:
             if actor.hp <= 0 or not actor.present or actor.transport_boarding:
                 continue
             brain = self.brains[actor.id]
-            combat, memory = brain.combat, brain.memory
-            pressured = (combat.return_fire_point is not None and time < combat.return_fire_until
-                         and combat.pressure_shots >= config.RETURN_FIRE_PRESSURE_SHOTS)
-            shooting = (brain.contact_at is not None and memory.last_seen is not None
-                        and time - combat.fired_at < 1.5 and time - memory.seen_at < config.RADIO_CONTACT_MAX_AGE)
-            if not (pressured or shooting):
-                continue
-            started_at = min(combat.return_fire_started_at if pressured else math.inf,
-                             brain.contact_at if shooting else math.inf)
-            if time - started_at < config.COMBAT_REPORT_GRACE_SECONDS + config.COMBAT_REPORT_TRANSMIT_SECONDS:
+            combat = brain.combat
+            if (combat.report_point is None or time - combat.report_activity_at > config.COMBAT_REPORT_ACTIVITY_SECONDS
+                    or time - combat.report_started_at < config.COMBAT_REPORT_GRACE_SECONDS + config.COMBAT_REPORT_TRANSMIT_SECONDS):
                 continue
             key = actor.position.floor, actor.source_unit or brain.incident or actor.id
             groups.setdefault(key, []).append(actor)
@@ -404,7 +410,7 @@ class EnemyAI:
             brain = self.brains[actor.id]
             memory, combat = brain.memory, brain.combat
             seen = memory.last_seen is not None and time - memory.seen_at < 3
-            point = self.squad.report_point(brain) if seen else combat.return_fire_point
+            point = self.squad.report_point(brain) if seen else combat.report_point
             if point is None:
                 continue
             radius = 0.0 if seen else config.COMBAT_REPORT_RADIUS_M

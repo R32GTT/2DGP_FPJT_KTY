@@ -298,6 +298,36 @@ class PrototypeAITests(unittest.TestCase):
         self.assertIn(simulation._radio_region(guards[0]), simulation.alarms)
         self.assertTrue(any(event.time > reports[0].time for event in shots))
 
+    def test_unseen_hit_is_reported_after_grace_without_a_visual_contact(self):
+        simulation, (guard,) = field_approach(1, y=-74, distance=15)
+        simulation.player.hp = 10000
+        simulation.ai.vision_reach = lambda *_: .1
+        simulation.events.emit("pressure", simulation.time, guard, strength=.7,
+                               caliber=25, incoming=0, hit=True, close=False)
+        for _ in range(300):
+            simulation.step()
+        self.assertFalse(simulation.alarms)
+        for _ in range(60):
+            simulation.step()
+
+        brain = simulation.ai.brains[guard.id]
+        reports = [event for event in simulation.events.history if event.kind == "radio_completed"]
+        self.assertIsNone(brain.contact_at)
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0].data["radius"], 12.0)
+        self.assertNotEqual(reports[0].data["report"], simulation.player.xy)
+        self.assertIn(simulation._radio_region(guard), simulation.alarms)
+
+    def test_single_unseen_near_miss_does_not_raise_a_region_alarm(self):
+        simulation, (guard,) = field_approach(1, y=-74, distance=15)
+        simulation.ai.vision_reach = lambda *_: .1
+        simulation.events.emit("pressure", simulation.time, guard, strength=.25,
+                               caliber=25, incoming=0, hit=False, close=False)
+        for _ in range(420):
+            simulation.step()
+
+        self.assertFalse(simulation.alarms)
+
     def test_sight_and_hitscan_only_consider_actors_on_the_same_floor(self):
         world = SimpleNamespace(geometry=SpatialIndex())
         player = Actor("player", Position(0, 0, 0), team="player", active_weapon="ar_a")

@@ -175,7 +175,9 @@ def restore(play, row):
         if started is not None and (not math.isfinite(started) or started > play.time
                                     or brain.contact_at is None or brain.memory.last_seen is None):
             raise ValueError("잘못된 무전 진행 상태")
-        brain.combat = CombatState(**{key: tuples(value) for key, value in saved["combat"].items()})
+        combat_values = {key: tuples(value) for key, value in saved["combat"].items()}
+        combat_values.pop("return_fire_started_at", None)
+        brain.combat = CombatState(**combat_values)
         for name in SEARCH:
             setattr(brain.search, name, saved["search"][name])
         brain.search.checked = set(map(tuples, saved["checked"]))
