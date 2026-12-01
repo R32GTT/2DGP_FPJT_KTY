@@ -1,81 +1,697 @@
 {
   "format": "revenant.facility_prefab.v1",
   "id": "field_warehouse_01",
-  "version": 2,
-  "name": "물류창고",
+  "version": 4,
+  "name": "소형 물류창고",
   "kind": "warehouse",
-  "minimum_extent": 160,
-  "bounds": [-24, -19, 48, 38],
-  "terminal_node": "supplies",
+  "region_sizes": [
+    "small"
+  ],
+  "bounds": [
+    -15.0,
+    -14.0,
+    30,
+    28
+  ],
+  "terminal_node": "corridor_center",
   "connectors": {
-    "vehicle": {"position": [0, 19], "direction": [0, 1], "width_m": 3, "node": "gate"},
-    "pedestrian": {"position": [1, 8], "direction": [0, 1], "width_m": 2, "node": "entry"}
+    "vehicle": {
+      "position": [
+        0,
+        14.0
+      ],
+      "direction": [
+        0,
+        1
+      ],
+      "width_m": 3,
+      "node": "vehicle_gate"
+    },
+    "pedestrian": {
+      "position": [
+        0,
+        8.9
+      ],
+      "direction": [
+        0,
+        1
+      ],
+      "width_m": 3,
+      "node": "entry_outside"
+    }
   },
   "layers": [
-    {"id": "yard", "rect": [-24, -19, 48, 38], "style": "yard", "image": "", "color": [101, 101, 82]},
-    {"id": "vehicle_lane", "rect": [-2, 8, 4, 11], "style": "pavement", "image": "", "color": [118, 110, 87]},
-    {"id": "loading", "rect": [-14, 8, 12, 10], "style": "pavement", "image": "", "color": [132, 128, 108]},
-    {"id": "outdoor_storage", "rect": [8, 8, 9, 6], "style": "pavement", "image": "", "color": [115, 115, 100]},
-    {"id": "floor_storage", "rect": [-14, -16, 28, 16], "style": "floor", "image": "", "color": [112, 115, 107]},
-    {"id": "floor_receiving", "rect": [-14, 0, 21, 8], "style": "floor", "image": "", "color": [133, 128, 108]},
-    {"id": "floor_office", "rect": [7, 0, 7, 8], "style": "floor", "image": "", "color": [126, 107, 87]}
+    {
+      "id": "yard",
+      "rect": [
+        -15.0,
+        -14.0,
+        30,
+        28
+      ],
+      "style": "yard",
+      "image": "",
+      "color": [
+        101,
+        101,
+        82
+      ]
+    },
+    {
+      "id": "front_approach",
+      "rect": [
+        -1.6,
+        8.0,
+        3.2,
+        6.0
+      ],
+      "style": "pavement",
+      "image": "",
+      "color": [
+        111,
+        111,
+        101
+      ]
+    },
+    {
+      "id": "rear_approach",
+      "rect": [
+        -1.2,
+        -14.0,
+        2.4,
+        6.0
+      ],
+      "style": "pavement",
+      "image": "",
+      "color": [
+        109,
+        109,
+        99
+      ]
+    },
+    {
+      "id": "corridor",
+      "rect": [
+        -1.5,
+        -8.0,
+        3.0,
+        16
+      ],
+      "style": "floor",
+      "image": "",
+      "color": [
+        133,
+        128,
+        108
+      ]
+    },
+    {
+      "id": "north_west",
+      "rect": [
+        -10.0,
+        -8.0,
+        8.5,
+        8.0
+      ],
+      "style": "floor",
+      "image": "",
+      "color": [
+        112,
+        115,
+        107
+      ]
+    },
+    {
+      "id": "south_west",
+      "rect": [
+        -10.0,
+        0,
+        8.5,
+        8.0
+      ],
+      "style": "floor",
+      "image": "",
+      "color": [
+        133,
+        128,
+        108
+      ]
+    },
+    {
+      "id": "north_east",
+      "rect": [
+        1.5,
+        -8.0,
+        8.5,
+        8.0
+      ],
+      "style": "floor",
+      "image": "",
+      "color": [
+        112,
+        115,
+        107
+      ]
+    },
+    {
+      "id": "south_east",
+      "rect": [
+        1.5,
+        0,
+        8.5,
+        8.0
+      ],
+      "style": "floor",
+      "image": "",
+      "color": [
+        133,
+        128,
+        108
+      ]
+    }
   ],
   "lights": [
-    {"id": "receiving", "position": [1, 4.6], "radius": 8.5, "color": [255, 233, 193], "intensity": 0.92},
-    {"id": "storage_aisle", "position": [1, -8], "radius": 9.5, "color": [216, 232, 255], "intensity": 0.75},
-    {"id": "office", "position": [9.5, 3], "radius": 5.6, "color": [255, 219, 169], "intensity": 0.88}
+    {
+      "id": "front_room",
+      "position": [
+        0,
+        4.0
+      ],
+      "radius": 6,
+      "color": [
+        255,
+        229,
+        190
+      ],
+      "intensity": 0.85
+    },
+    {
+      "id": "rear_room",
+      "position": [
+        0,
+        -4.0
+      ],
+      "radius": 6,
+      "color": [
+        215,
+        231,
+        255
+      ],
+      "intensity": 0.8
+    }
   ],
   "colliders": [
-    {"id": "north", "rect": [-14, -16, 28, 0.3]},
-    {"id": "west", "rect": [-14, -15.7, 0.3, 23.4]},
-    {"id": "east", "rect": [13.7, -15.7, 0.3, 23.4]},
-    {"id": "south_west", "rect": [-14, 7.7, 4, 0.3]},
-    {"id": "shutter", "rect": [-10, 7.7, 4, 0.3], "kind": "door", "material": "metal"},
-    {"id": "south_middle", "rect": [-6, 7.7, 6, 0.3]},
-    {"id": "personnel_door", "rect": [0, 7.7, 2, 0.3], "kind": "door", "material": "wood"},
-    {"id": "south_east", "rect": [2, 7.7, 12, 0.3]},
-    {"id": "office_north", "rect": [7, 0, 6.7, 0.25]},
-    {"id": "office_west_north", "rect": [7, 0.25, 0.25, 1.95]},
-    {"id": "office_door", "rect": [7, 2.2, 0.25, 1.6], "kind": "door", "material": "wood", "rotation": 90},
-    {"id": "office_west_south", "rect": [7, 3.8, 0.25, 3.9]},
-    {"id": "office_desk", "rect": [10.2, 1, 2.4, 0.7], "kind": "desk", "material": "wood"},
-    {"id": "office_files", "rect": [11, 5.8, 1.7, 0.8], "kind": "rack", "material": "metal"},
-    {"id": "west_rack_1", "rect": [-12, -12, 8, 1.2], "kind": "rack", "material": "metal"},
-    {"id": "west_rack_2", "rect": [-12, -7, 8, 1.2], "kind": "rack", "material": "metal"},
-    {"id": "west_rack_3", "rect": [-12, -2, 8, 1.2], "kind": "rack", "material": "metal"},
-    {"id": "east_rack_1", "rect": [6, -11, 6, 1.2], "kind": "rack", "material": "metal"},
-    {"id": "east_rack_2", "rect": [7, -6, 5, 1.2], "kind": "rack", "material": "metal"},
-    {"id": "supply_stack", "rect": [-0.2, -13, 2.4, 1.2], "kind": "cover", "material": "wood"},
-    {"id": "receiving_stack", "rect": [-11, 1.8, 3.8, 1.7], "kind": "cover", "material": "wood"},
-    {"id": "dock_pallets_west", "rect": [-13.2, 10.5, 2.5, 1.5], "kind": "cover", "material": "wood"},
-    {"id": "dock_pallets_east", "rect": [-5.2, 10.5, 2.2, 1.5], "kind": "cover", "material": "wood"},
-    {"id": "staged_pallets", "rect": [-14, 15.4, 5.2, 1.8], "kind": "cover", "material": "wood"},
-    {"id": "yard_stack_1", "rect": [9, 9.2, 3.2, 2.6], "kind": "cover", "material": "wood"},
-    {"id": "yard_stack_2", "rect": [14, 9.2, 2.1, 2.6], "kind": "cover", "material": "wood"},
-    {"id": "yard_west_barrier", "rect": [-23, 5, 1, 4], "kind": "cover"},
-    {"id": "yard_east_barrier", "rect": [22, 3, 1, 5], "kind": "cover"}
+    {
+      "id": "front_wall_0",
+      "rect": [
+        -10.0,
+        7.875,
+        8.5,
+        0.25
+      ]
+    },
+    {
+      "id": "door_yard",
+      "rect": [
+        -1.5,
+        7.875,
+        3,
+        0.25
+      ],
+      "kind": "door",
+      "material": "metal",
+      "ai_access": true,
+      "active": true
+    },
+    {
+      "id": "front_wall_end",
+      "rect": [
+        1.5,
+        7.875,
+        8.5,
+        0.25
+      ]
+    },
+    {
+      "id": "rear_wall_0",
+      "rect": [
+        -10.0,
+        -8.125,
+        9.0,
+        0.25
+      ]
+    },
+    {
+      "id": "door_rear",
+      "rect": [
+        -1.0,
+        -8.125,
+        2,
+        0.25
+      ],
+      "kind": "door",
+      "material": "metal",
+      "ai_access": true,
+      "active": true
+    },
+    {
+      "id": "rear_wall_end",
+      "rect": [
+        1.0,
+        -8.125,
+        9.0,
+        0.25
+      ]
+    },
+    {
+      "id": "outer_west",
+      "rect": [
+        -10.125,
+        -8.0,
+        0.25,
+        16
+      ]
+    },
+    {
+      "id": "outer_east",
+      "rect": [
+        9.875,
+        -8.0,
+        0.25,
+        16
+      ]
+    },
+    {
+      "id": "west_racks",
+      "rect": [
+        -8.7,
+        -6.5,
+        1.7,
+        2.2
+      ],
+      "kind": "rack",
+      "material": "metal"
+    },
+    {
+      "id": "east_racks",
+      "rect": [
+        7,
+        -6.5,
+        1.7,
+        2.2
+      ],
+      "kind": "rack",
+      "material": "metal"
+    },
+    {
+      "id": "receiving_pallets",
+      "rect": [
+        -8.8,
+        4.5,
+        1.7,
+        1.8
+      ],
+      "kind": "cover",
+      "material": "wood"
+    },
+    {
+      "id": "office_desk",
+      "rect": [
+        7.1,
+        4.5,
+        1.7,
+        1
+      ],
+      "kind": "desk",
+      "material": "wood"
+    },
+    {
+      "id": "dock_pallets",
+      "rect": [
+        -11,
+        7.5,
+        1.5,
+        1.4
+      ],
+      "kind": "cover",
+      "material": "wood"
+    },
+    {
+      "id": "stock_container",
+      "rect": [
+        7.8,
+        -0.7,
+        1.6,
+        1.4
+      ],
+      "kind": "stock_container",
+      "material": "metal"
+    }
   ],
   "navigation": {
-    "gate": [0, 19], "yard": [1, 13], "entry": [1, 8], "aisle": [1, 2],
-    "supplies": [1, -10], "inside_watch": [4, -5], "gate_watch": [4, 16],
-    "dock_walk": [-8, 13.6], "shutter_entry": [-8, 8], "receiving_west": [-8, 5.8],
-    "receiving_middle": [-2, 5.8], "office_outside": [5, 3], "office_inside": [9.5, 3],
-    "west_front": [-19, 14], "west_back": [-19, -14],
-    "east_front": [19, 14], "east_back": [19, -14]
+    "vehicle_gate": [
+      0,
+      14.0
+    ],
+    "front_yard": [
+      0,
+      10.0
+    ],
+    "entry_outside": [
+      0,
+      8.9
+    ],
+    "entry_inside": [
+      0,
+      7.1
+    ],
+    "corridor_front": [
+      0,
+      4.0
+    ],
+    "corridor_center": [
+      0,
+      0
+    ],
+    "corridor_rear": [
+      0,
+      -4.0
+    ],
+    "rear_inside": [
+      0,
+      -7.1
+    ],
+    "rear_outside": [
+      0,
+      -8.9
+    ],
+    "rear_yard": [
+      0,
+      -10.0
+    ],
+    "west_front": [
+      -12.0,
+      10.0
+    ],
+    "west_back": [
+      -12.0,
+      -10.0
+    ],
+    "east_front": [
+      12.0,
+      10.0
+    ],
+    "east_back": [
+      12.0,
+      -10.0
+    ],
+    "west_north": [
+      -5.75,
+      -4.0
+    ],
+    "west_north_door_out": [
+      -0.8,
+      -4.0
+    ],
+    "west_north_door_in": [
+      -2.2,
+      -4.0
+    ],
+    "west_south": [
+      -5.75,
+      4.0
+    ],
+    "west_south_door_out": [
+      -0.8,
+      4.0
+    ],
+    "west_south_door_in": [
+      -2.2,
+      4.0
+    ],
+    "east_north": [
+      5.75,
+      -4.0
+    ],
+    "east_north_door_out": [
+      0.8,
+      -4.0
+    ],
+    "east_north_door_in": [
+      2.2,
+      -4.0
+    ],
+    "east_south": [
+      5.75,
+      4.0
+    ],
+    "east_south_door_out": [
+      0.8,
+      4.0
+    ],
+    "east_south_door_in": [
+      2.2,
+      4.0
+    ],
+    "receiving_middle": [
+      0,
+      4
+    ],
+    "office_inside": [
+      5.75,
+      4
+    ],
+    "inside_watch": [
+      0,
+      -4
+    ],
+    "supplies": [
+      0,
+      0
+    ],
+    "stock_access": [
+      6.4,
+      0
+    ]
   },
   "navigation_edges": [
-    ["gate", "yard"], ["yard", "entry"], ["entry", "aisle"], ["aisle", "supplies"],
-    ["supplies", "inside_watch"], ["aisle", "inside_watch"], ["yard", "gate_watch"],
-    ["yard", "dock_walk"], ["dock_walk", "shutter_entry"], ["shutter_entry", "receiving_west"],
-    ["receiving_west", "receiving_middle"], ["receiving_middle", "aisle"],
-    ["aisle", "office_outside"], ["office_outside", "office_inside"],
-    ["yard", "west_front"], ["west_front", "west_back"],
-    ["yard", "east_front"], ["east_front", "east_back"]
+    [
+      "vehicle_gate",
+      "front_yard"
+    ],
+    [
+      "front_yard",
+      "entry_outside"
+    ],
+    [
+      "entry_outside",
+      "entry_inside"
+    ],
+    [
+      "entry_inside",
+      "corridor_front"
+    ],
+    [
+      "corridor_front",
+      "corridor_center"
+    ],
+    [
+      "corridor_center",
+      "corridor_rear"
+    ],
+    [
+      "corridor_rear",
+      "rear_inside"
+    ],
+    [
+      "rear_inside",
+      "rear_outside"
+    ],
+    [
+      "rear_outside",
+      "rear_yard"
+    ],
+    [
+      "front_yard",
+      "west_front"
+    ],
+    [
+      "west_front",
+      "west_back"
+    ],
+    [
+      "west_back",
+      "rear_yard"
+    ],
+    [
+      "rear_yard",
+      "east_back"
+    ],
+    [
+      "east_back",
+      "east_front"
+    ],
+    [
+      "east_front",
+      "front_yard"
+    ],
+    [
+      "corridor_rear",
+      "west_north_door_out"
+    ],
+    [
+      "west_north_door_out",
+      "west_north_door_in"
+    ],
+    [
+      "west_north_door_in",
+      "west_north"
+    ],
+    [
+      "corridor_front",
+      "west_south_door_out"
+    ],
+    [
+      "west_south_door_out",
+      "west_south_door_in"
+    ],
+    [
+      "west_south_door_in",
+      "west_south"
+    ],
+    [
+      "west_north",
+      "west_south"
+    ],
+    [
+      "corridor_rear",
+      "east_north_door_out"
+    ],
+    [
+      "east_north_door_out",
+      "east_north_door_in"
+    ],
+    [
+      "east_north_door_in",
+      "east_north"
+    ],
+    [
+      "corridor_front",
+      "east_south_door_out"
+    ],
+    [
+      "east_south_door_out",
+      "east_south_door_in"
+    ],
+    [
+      "east_south_door_in",
+      "east_south"
+    ],
+    [
+      "east_north",
+      "east_south"
+    ],
+    [
+      "receiving_middle",
+      "corridor_front"
+    ],
+    [
+      "office_inside",
+      "east_south"
+    ],
+    [
+      "inside_watch",
+      "corridor_rear"
+    ],
+    [
+      "supplies",
+      "corridor_center"
+    ],
+    [
+      "stock_access",
+      "east_north"
+    ]
   ],
   "guard_posts": [
-    {"route": ["inside_watch"], "facing": [0, 1]},
-    {"route": ["gate_watch"], "facing": [0, 1]},
-    {"route": ["west_front", "west_back"], "facing": [0, -1]},
-    {"route": ["east_back", "east_front"], "facing": [0, 1]}
-  ]
+    {
+      "route": [
+        "front_yard"
+      ],
+      "facing": [
+        0,
+        1
+      ]
+    },
+    {
+      "route": [
+        "front_yard",
+        "entry_outside",
+        "entry_inside",
+        "corridor_front",
+        "corridor_rear",
+        "rear_inside",
+        "rear_outside",
+        "rear_yard",
+        "west_back",
+        "west_front"
+      ],
+      "facing": [
+        0,
+        1
+      ]
+    },
+    {
+      "route": [
+        "west_front",
+        "west_back",
+        "rear_yard",
+        "east_back",
+        "east_front",
+        "front_yard"
+      ],
+      "facing": [
+        0,
+        1
+      ]
+    },
+    {
+      "route": [
+        "corridor_front",
+        "corridor_rear"
+      ],
+      "facing": [
+        0,
+        -1
+      ]
+    },
+    {
+      "route": [
+        "west_north",
+        "west_south"
+      ],
+      "facing": [
+        0,
+        1
+      ]
+    },
+    {
+      "route": [
+        "east_north",
+        "east_south"
+      ],
+      "facing": [
+        0,
+        1
+      ]
+    }
+  ],
+  "stock_container": {
+    "rect": [
+      7.8,
+      -0.7,
+      1.6,
+      1.4
+    ],
+    "access_node": "stock_access"
+  }
 }

@@ -1,7 +1,7 @@
 {
   "format":"revenant.image_scene.v1", "name":"프리팹 검증 / 소형 지휘시설",
-  "bounds":[-38,-20,76,42], "player_spawn":[-20,9], "safehouse_spawn":[-20,9],
-  "campaign_facility":"depot_a", "supply_point":[-20,9], "player_weapons":[], "interaction_markers":false,
+  "bounds":[-38,-20,76,42], "player_spawn":[-20,12], "safehouse_spawn":[-20,12],
+  "campaign_facility":"depot_a", "supply_point":[-20,12], "player_weapons":[], "interaction_markers":false,
   "layers":[{"id":"ground","rect":[-38,-20,76,42],"style":"grass","image":"","color":[45,65,48]}],
   "colliders":[], "guards":[], "facilities":[], "roads":[],
   "navigation":{"yard_cross":[0,18],"yard_turn":[0,0]},

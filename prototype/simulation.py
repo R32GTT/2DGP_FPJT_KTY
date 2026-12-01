@@ -25,9 +25,10 @@ from .inventory import AMMUNITION, C4, MULTITOOL, NIGHT_KIT, PICKUP_REACH, Field
 from .intelligence import assign_enemy_document, observe_visible, refresh_intelligence_view
 from .lighting import Light, OPTICS_MODES, actor_optics, beam_end, incident_light, sky_at
 from .perception import SIGHT_RANGE
+from .player_issue import issued_weapon, load_player_issue
 from .roster import CampaignRoster
 from .supply_uses import AMMO_USES
-from .supply_stacks import build_stacks, nearby_stack
+from .supply_stacks import build_containers, build_stacks, nearby_stack
 from .throwables import Activation, BURST_SECONDS, SmokeCloud, Throwables
 from .transport import TransportCrew
 from .vehicle_specs import vehicle_rules
@@ -59,8 +60,13 @@ class PlaySimulation:
                  world_root=None, initial_position=None):
         self.world = World(scene, world_root=world_root, initial_position=initial_position)
         self.facilities_by_id = {site["id"]: site for site in self.world.facilities}
-        self.supply_stacks = build_stacks(self.world)
-        self.supply_stack_points = {(site, resource): point for site, resource, point in self.supply_stacks}
+        self.supply_containers = build_containers(self.world)
+        self.supply_stacks = build_stacks(self.world, self.supply_containers)
+        stock_centers = {site: (stock["rect"][0] + stock["rect"][2] / 2,
+                                stock["rect"][1] + stock["rect"][3] / 2)
+                         for site, stock in self.supply_containers.items()}
+        self.supply_stack_points = {(site, resource): stock_centers[site]
+                                    for site, resource, _ in self.supply_stacks}
         self.equipment_range, self.range_night = equipment_range, False
         range_setup = self.world.data.get("equipment_range")
         if equipment_range and (not range_setup or ai_scenario or search_drill or stack_drill):
@@ -82,6 +88,7 @@ class PlaySimulation:
             player_spawn = initial_position
         parts = load_attachments()
         self.specs = load_weapons(attachments=parts)
+        self.player_issue = load_player_issue(self.specs, parts) if self.world.data.get("generation") else None
         if any(spec.ammo_type not in AMMO_USES for spec in self.specs.values()):
             raise ValueError("총기에 등록되지 않은 탄종 보급 규칙")
         self.player = Actor("player", Position(*player_spawn), speed=3.0,
@@ -103,8 +110,12 @@ class PlaySimulation:
         self.guard_records = [Actor(row["id"], Position(*row["position"]), armor=15, armor_max=15,
                                      source_unit=row.get("source_unit", ""), member=row.get("member", -1),
                                      home_node=row.get("home_node", "")) for row in guard_rows]
+        new_campaign = campaign is None
         self.player.loadout = {key: WeaponState.ready(self.specs[key])
                                for key in self.world.data.get("player_weapons", ["ar_a", "ar_b"])}
+        if new_campaign and self.player_issue:
+            weapon = issued_weapon(self.player_issue, "start", self.specs, parts)
+            self.player.loadout[weapon.spec.id] = weapon
         self.player.active_weapon = next(iter(self.player.loadout), "")
         for actor, row in zip(self.guard_records, guard_rows):
             key = row.get("weapon", "ar_a")
@@ -115,7 +126,6 @@ class PlaySimulation:
             if slot < 2:
                 actor.inventory[f"throwable:{'frag' if slot == 0 else 'smoke'}"] = 1
             actor.weapon.reserve = 0
-        new_campaign = campaign is None
         campaign = create_campaign(self.world) if new_campaign else campaign
         self.campaign = CampaignBridge(campaign, self.world.data["campaign_facility"])
         state = self.campaign.simulation.state
@@ -778,13 +788,19 @@ class PlaySimulation:
                 self.player.armor_max = 40
                 self.player.armor_equipment.clear()
                 self.player.lamp, self.player.night_vision, self.player.ir_laser = "off", False, False
+                if self.player_issue:
+                    weapon = issued_weapon(self.player_issue, "respawn", self.specs, self.inventory.parts)
+                    self.player.loadout[weapon.spec.id] = weapon
+                    self.player.active_weapon = weapon.spec.id
+                    self.inventory.stow_reserve(weapon)
                 self.roster.materialized = True
                 self.ai.reset()
                 self._sync_guards(restore=True)
                 for actor in self.guard_records:
                     if actor.hp > 0 and actor.weapon is not None:
                         actor.weapon.tick(21600)
-                self.message = f"{site['name'] if site else '안전가옥'}에 무장 없이 복귀"
+                equipment = f"{self.player.weapon.spec.name} 지급 후" if self.player.weapon else "무장 없이"
+                self.message = f"{site['name'] if site else '안전가옥'}에 {equipment} 복귀"
             self.feedback.update(FIXED_DT, 0)
             return
         self.time += FIXED_DT

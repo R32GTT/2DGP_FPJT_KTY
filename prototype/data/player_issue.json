@@ -1,0 +1,4 @@
+{
+  "start": {"weapon": "pistol_45", "attachments": ["suppressor"]},
+  "respawn": {"weapon": "pistol_45", "attachments": ["suppressor"]}
+}

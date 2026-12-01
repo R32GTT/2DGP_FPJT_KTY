@@ -111,6 +111,8 @@ class GeneratedWorldTests(unittest.TestCase):
 
     def test_player_starts_in_the_first_regions_safehouse(self):
         play = PlaySimulation(self.scene)
+        self.assertEqual(play.player.weapon.spec.id, 'pistol_45')
+        self.assertEqual(play.player.weapon.attachments, {'muzzle': 'suppressor'})
         safehouses = [site for site in play.world.facilities if site['kind'] == 'safehouse']
         self.assertEqual(len(safehouses), 2)
         self.assertEqual(play.player.xy, tuple(safehouses[0]['position']))
@@ -169,14 +171,14 @@ class GeneratedWorldTests(unittest.TestCase):
         initial_player = play.player.xy
         depots = [f for f in state.facilities.values() if "logistics" in f.capabilities]
         self.assertIsNot(depots[0].inventory, depots[1].inventory)
-        play.campaign.advance_to(600)
+        play.campaign.advance_to(720)
         delivered = [op for op in state.operations.values() if op.kind == "supply" and op.delivered_at is not None
                      and op.origin_id in state.facilities
                      and state.facilities[op.origin_id].region_id != state.facilities[op.destination_id].region_id]
         self.assertTrue(delivered)
         self.assertEqual(play.player.xy, initial_player)
         restored = Simulation(deserialize_campaign(serialize_campaign(state)))
-        play.campaign.advance_to(720)
-        restored.advance_to(720)
+        play.campaign.advance_to(840)
+        restored.advance_to(840)
         self.assertEqual(asdict(state), asdict(restored.state))
         assert_invariants(state)

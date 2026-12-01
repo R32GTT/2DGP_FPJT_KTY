@@ -120,7 +120,7 @@ class GeneratedMapTests(unittest.TestCase):
         selected = next(site for site in larger["planned_facilities"] if site["kind"] == "warehouse")
         self.assertGreater(selected["rect"][2] * selected["rect"][3], warehouse["rect"][2] * warehouse["rect"][3])
         self.assertEqual(selected["importance"], "core")
-        self.assertEqual(selected["variant_id"], "field_warehouse_01")
+        self.assertEqual(selected["variant_id"], "field_warehouse_02")
 
     def test_roads_reject_disconnection_wrong_entry_direction_and_blocked_vehicle_space(self):
         scene = self.scene
@@ -243,7 +243,7 @@ class GeneratedMapTests(unittest.TestCase):
     def test_generated_road_connects_real_hq_and_player_can_walk_inside(self):
         simulation = PlaySimulation(self.scene)
         world, actor = simulation.world, simulation.player
-        instance, = world.data["placed_prefabs"]
+        instance = next(row for row in world.data["placed_prefabs"] if row["kind"] == "hq")
         site = next(site for site in self.scene["planned_facilities"] if site["id"] == instance["id"])
         self.assertFalse(site["placeholder"])
         self.assertEqual(tuple(site["rect"]), tuple(instance["rect"]))

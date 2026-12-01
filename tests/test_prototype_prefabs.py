@@ -4,6 +4,7 @@ from pathlib import Path
 import unittest
 
 from prototype.movement import move_actor
+from prototype.prefabs import Placement, generation_usable
 from prototype.simulation import PlaySimulation
 from prototype.world import World
 
@@ -12,6 +13,42 @@ SCENE = Path(__file__).resolve().parents[1] / "prototype/scenarios/prefab_test.j
 
 
 class FacilityPrefabTests(unittest.TestCase):
+    def test_generated_facilities_have_two_entries_and_indoor_outdoor_patrols(self):
+        source = json.loads(SCENE.read_text(encoding="utf-8"))
+        directory = SCENE.parents[1] / "data/prefabs"
+        definitions = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(directory.glob("*.json"))]
+        self.assertEqual({row["kind"] for row in definitions},
+                         {"safehouse", "hq", "comms", "warehouse", "garrison", "sam"})
+        for definition in definitions:
+            with self.subTest(prefab=definition["id"]):
+                self.assertTrue(generation_usable(definition))
+                self.assertIn("door_yard", {row["id"] for row in definition["colliders"]})
+                self.assertIn("door_rear", {row["id"] for row in definition["colliders"]})
+                building_width, building_height = next(
+                    row["rect"][2:] for row in definition["layers"] if row["id"] == "corridor")
+                self.assertGreater(building_height, 0)
+                inside = lambda point: abs(point[1]) < building_height / 2
+                routes = [[definition["navigation"][key] for key in post["route"]]
+                          for post in definition["guard_posts"] if len(post["route"]) > 1]
+                self.assertTrue(any(all(inside(point) for point in route) for route in routes))
+                self.assertTrue(any(all(not inside(point) for point in route) for route in routes))
+                self.assertTrue(any(any(inside(point) for point in route)
+                                    and any(not inside(point) for point in route) for route in routes))
+                for angle in (0, 90, 180, 270):
+                    scene = deepcopy(source)
+                    scene["bounds"] = [-60, -60, 120, 120]
+                    scene["navigation"], scene["navigation_edges"] = {}, []
+                    scene["prefab_instances"] = [{"id": "site", "prefab":
+                                                  f"prototype/data/prefabs/{definition['id']}.json",
+                                                  "position": [0, 0], "rotation": angle}]
+                    world = World(scene)
+                    placement = Placement("site", (0, 0), angle // 90)
+                    terminal = placement.point(definition["navigation"][definition["terminal_node"]])
+                    for entry in ("entry_outside", "rear_outside"):
+                        start = placement.point(definition["navigation"][entry])
+                        self.assertTrue(world.navigation.route(start, terminal, allow_doors=True),
+                                        (definition["id"], angle, entry))
+
     def test_baked_search_matches_runtime_geometry_after_rotation(self):
         source = json.loads(SCENE.read_text(encoding="utf-8"))
         for prefab in ("field_comms_01", "field_hq_01", "field_warehouse_01"):
@@ -63,7 +100,7 @@ class FacilityPrefabTests(unittest.TestCase):
         self.assertEqual(len(simulation.world.data["placed_prefabs"]), 2)
         door = simulation.world.geometry.objects["hq_a/door_yard"]
         other = simulation.world.geometry.objects["hq_b/door_yard"]
-        self.assertAlmostEqual(door.rect.w, 1.6)
+        self.assertAlmostEqual(door.rect.w, 2.2)
         self.assertTrue(door.active and other.active)
         move_actor(simulation.player, (0, -1), simulation.world, 2, speed=3)
         self.assertGreater(simulation.player.position.y, door.rect.bottom)

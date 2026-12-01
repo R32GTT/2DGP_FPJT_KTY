@@ -3,7 +3,7 @@
 import math
 
 from .interactions import nearby_facility
-from .supply_stacks import nearby_stack
+from .supply_stacks import nearby_containers, nearby_stack
 from .supply_uses import AMMO_USES, EQUIPMENT_USES, ARMOR_REPAIR_PER_PART
 from .throwables import load_throwables
 
@@ -340,7 +340,7 @@ class FieldInventory:
         play = self.play
         pile = nearby_stack(play, resource=resource, site_id=site_id)
         if pile is None:
-            play.message = "보급 상자에 닿지 않습니다"
+            play.message = "물자 보관함에 닿지 않습니다"
             return
         key = f"cargo:{resource}"
         available = play.campaign.simulation.state.facilities[site_id].inventory[resource]
@@ -527,12 +527,13 @@ class FieldInventory:
             for resource, count in cargo.cargo.items():
                 if count:
                     rows.append((f"수송대  ·  {CARGO_ITEMS[resource][0]} ×{count} 회수", ("cargo", cargo.id, resource)))
-        for site_id, resource, point in play.supply_stacks:
-            if (math.dist(player.xy, point) <= PICKUP_REACH
-                    and play.world.geometry.raycast(player.xy, point, category="movement") is None):
-                count = play.campaign.simulation.state.facilities[site_id].inventory[resource]
+        state = play.campaign.simulation.state
+        for site_id, _ in nearby_containers(play):
+            inventory = state.facilities[site_id].inventory
+            for resource in CARGO_ITEMS:
+                count = inventory.get(resource, 0)
                 if count:
-                    rows.append((f"시설 상자  ·  {CARGO_ITEMS[resource][0]} ×{count} 회수",
+                    rows.append((f"물자 보관함  ·  {CARGO_ITEMS[resource][0]} ×{count} 회수",
                                  ("facility_stock", site_id, resource)))
         site = nearby_facility(play.world, player.xy)
         safehouse = site["id"] if site and site["kind"] == "safehouse" else None

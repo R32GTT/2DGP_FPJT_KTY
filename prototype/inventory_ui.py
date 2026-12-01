@@ -2,11 +2,11 @@
 
 from dataclasses import dataclass
 import json
-import math
 from pathlib import Path
 
 from .inventory import AMMO_CRATE, C4, MULTITOOL, weapon_slots
 from .interactions import nearby_facility
+from .supply_stacks import nearby_containers
 from .supply_uses import AMMO_USES, EQUIPMENT_USES
 
 
@@ -145,14 +145,13 @@ def build_inventory_layout(inventory, size, bag_scroll=0, floor_scroll=0):
                 key = f"cargo:{resource}"
                 floor_rows.append((('cargo', cargo.id, resource), f"{inventory.item(key)[0]}  {count}", (),
                                    ("cargo", cargo.id, resource), ""))
-    for site_id, resource, point in play.supply_stacks:
-        if (math.dist(player.xy, point) <= 1.8
-                and play.world.geometry.raycast(player.xy, point, category="movement") is None):
-            count = play.campaign.simulation.state.facilities[site_id].inventory[resource]
+    for site_id, _ in nearby_containers(play):
+        stock = play.campaign.simulation.state.facilities[site_id].inventory
+        for resource, count in stock.items():
             if count:
                 key = f"cargo:{resource}"
                 floor_rows.append((('facility_stock', site_id, resource),
-                                   f"{inventory.item(key)[0]}  {count}", (),
+                                   f"보관함 · {inventory.item(key)[0]}  {count}", (),
                                    ("facility_stock", site_id, resource), ""))
     site = nearby_facility(play.world, player.xy)
     safehouse = site["id"] if site and site["kind"] == "safehouse" else None

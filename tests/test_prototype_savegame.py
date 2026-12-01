@@ -106,10 +106,11 @@ class PlaySaveTests(unittest.TestCase):
             restored.step()
         self.assertEqual(restored.player.xy, tuple(second['position']))
         self.assertEqual(restored.campaign.simulation.state.world_time, 21600)
-        self.assertIsNone(restored.player.weapon)
+        self.assertEqual(restored.player.weapon.spec.id, 'pistol_45')
+        self.assertEqual(restored.player.weapon.attachments, {'muzzle': 'suppressor'})
         restored.use_facility_alternate()
         self.assertEqual(restored.player.weapon.spec.id, 'ar_a')
-        self.assertNotIn(second['id'], restored.safehouse_stash)
+        self.assertEqual(restored.safehouse_stash[second['id']].spec.id, 'pistol_45')
         self.assertEqual(vars(restored.safehouse_stash[first['id']]), vars(stored))
 
     def test_warehouse_sabotage_destroys_stock_and_stops_dispatch(self):
@@ -121,12 +122,13 @@ class PlaySaveTests(unittest.TestCase):
         scheduled = [op for op in state.operations.values() if op.origin_id == key and op.phase == 'loading']
         self.assertTrue(scheduled)
 
-        play.player.position = Position(*site['terminal'])
+        play.player.position = Position(*play.supply_containers[key]['access'])
         play.inventory.take_facility_stock(key, 'supplies')
         captured = state.player_stock['supplies']
         self.assertGreater(captured, 0)
         self.assertEqual(play.inventory.carried['cargo:supplies'], captured)
         remaining = facility.inventory.copy()
+        play.player.position = Position(*site['terminal'])
         play.use_facility_alternate()
         self.assertEqual(facility.damage, 25)
         self.assertEqual(facility.inventory, remaining)

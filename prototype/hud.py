@@ -732,7 +732,7 @@ class HUD:
             box(section, (*PANEL, THEME.panel_alpha), filled=True)
             box(section, (*PANEL_EDGE, THEME.edge_alpha))
         self.label("inventory_bag_title", f"BACKPACK {layout.weight:.1f}KG / {BAG_LIMIT:g}KG", 16, red)
-        self.label("inventory_floor_title", "FLOOR", 16, red)
+        self.label("inventory_floor_title", "주변 물품 · 보관함", 16, red)
         self.text("inventory_bag_title", layout.bag_box[0] + 5, height - layout.bag_box[1] + 18)
         self.text("inventory_floor_title", layout.floor_box[0] + 5, height - layout.floor_box[1] + 18)
         for entry in layout.slots:

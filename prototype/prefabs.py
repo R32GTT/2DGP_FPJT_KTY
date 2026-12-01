@@ -200,10 +200,14 @@ def expand_instances(scene, root):
             dx, dy = rotate(post["facing"], placement.turns)
             route = [scene["navigation"][prefix + key] for key in post["route"]]
             guard_posts.append((route, math.atan2(dy, dx)))
+        stock = definition.get("stock_container")
         scene["placed_prefabs"].append({"id": row["id"], "prefab_id": definition["id"],
                                        "version": definition["version"], "kind": definition["kind"],
                                        "rect": placement.rect(definition["bounds"]), "connectors": connectors,
                                        "terminal": prefix + definition["terminal_node"], "guard_posts": guard_posts,
+                                       **({"stock_container": {"rect": placement.rect(stock["rect"]),
+                                                               "access": scene["navigation"][prefix + stock["access_node"]]}}
+                                          if stock else {}),
                                        "lights": _placed_lights(definition, placement)})
     return scene
 

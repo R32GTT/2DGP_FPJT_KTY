@@ -9,6 +9,7 @@ from campaign.models import Position
 from campaign.logistics import plan_supplies
 from campaign.resources import assert_invariants
 from prototype.generated_world import generate_world
+from prototype.context_actions import execute, nearby_actions
 from prototype.inventory import C4
 from prototype.savegame import load_game, save_game
 from prototype.simulation import FIXED_DT, PlaySimulation
@@ -27,6 +28,24 @@ class SupplyStackTests(unittest.TestCase):
     def stack(self, resource):
         return next(row for row in self.play.supply_stacks
                     if row[:2] == (self.site["id"], resource))
+
+    def test_one_warehouse_container_lists_each_available_resource(self):
+        site_id = self.site["id"]
+        container = self.play.supply_containers[site_id]
+        point = tuple(container["access"])
+        self.assertNotEqual(point, tuple(self.site["terminal"]))
+        self.assertEqual({row[2] for row in self.play.supply_stacks if row[0] == site_id}, {point})
+        self.assertIn(site_id + "/stock_container", self.play.world.geometry.objects)
+        self.play.player.position = Position(*point)
+        options = {action.target[2]: action for action in nearby_actions(self.play)
+                   if action.kind == "inventory" and action.target[0] == "facility_stock"
+                   and action.target[1] == site_id}
+        self.assertEqual(set(options), {key for key, count in self.state.facilities[site_id].inventory.items()
+                                        if count})
+        before = self.state.facilities[site_id].inventory["ammunition"]
+        execute(self.play, options["ammunition"])
+        self.assertLess(self.state.facilities[site_id].inventory["ammunition"], before)
+        self.assertIn("cargo:ammunition", self.play.inventory.carried)
 
     def test_collection_moves_physical_stock_into_bag(self):
         site_id, resource, point = self.stack("supplies")
@@ -50,8 +69,10 @@ class SupplyStackTests(unittest.TestCase):
         self.play.player.position = Position(*point)
         self.play.inventory.carried[C4] = 1
         self.play.inventory.selected_sabotage_mode = "c4"
+        selected = next(action for action in nearby_actions(self.play)
+                        if action.kind == "stock_c4" and action.resource == resource)
         for _ in range(round(2 / FIXED_DT) + 1):
-            self.play.update_facility_interaction(True)
+            self.play.update_facility_interaction(True, selected=selected)
         charge_id = f"{site_id}#stock:{resource}"
         self.assertIn(charge_id, self.play.planted_charges)
         self.assertEqual(facility.inventory[resource], before)

@@ -13,7 +13,9 @@
     {"id":"tool:multitool","name":"멀티툴","weight":1.2,"cost":{"supplies":3}},
     {"id":"combat_optic","name":"조준경","weight":0.4,"cost":{"supplies":2}},
     {"id":"suppressor","name":"소음기","weight":0.35,"cost":{"supplies":2}},
-    {"id":"extended_magazine","name":"대형 탄창","weight":0.45,"cost":{"supplies":2}}
+    {"id":"extended_magazine","name":"대형 탄창","weight":0.45,"cost":{"supplies":2}},
+    {"id":"throwable:frag","name":"수류탄","weight":0.40,"cost":{"ammunition":1}},
+    {"id":"throwable:smoke","name":"연막탄","weight":0.45,"cost":{"ammunition":1}}
   ],
   "armor_repair_per_part": 25
 }
