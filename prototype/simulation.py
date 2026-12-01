@@ -150,9 +150,9 @@ class PlaySimulation:
         self.time, self.footstep_at = float(campaign.state.world_time), 0.0
         self.guard_footstep_at = {}
         self._chunk_velocity = (0.0, 0.0)
-        self.message = "R 재장전 / C 취소 / 1·2·3 총기 교체 / V 단발·연사 / F 문 / E 상호작용"
+        self.message = "문·단말 가까이에서 행동 목록 확인 · 설정에서 조작 변경 가능"
         if self.world.territories:
-            self.message = "M 지도에서 동서 보급로 확인 · 차단기 가까이에서 E"
+            self.message = "지도에서 동서 보급로 확인 · 차단기 가까이에서 상호작용"
         self.respawn_target = None
         self.respawn_site_id = None
         self.respawn_selecting = False
@@ -398,46 +398,59 @@ class PlaySimulation:
         self.events.emit_at("alarm_started", self.time, self.player.id, tuple(point),
                             {"team": self.player.team, "region": region, "speaker": tuple(point)})
 
-    def update_facility_interaction(self, held, *, alternate=False):
+    def update_facility_interaction(self, held, *, alternate=False, selected=None):
         if not held or self.player.hp <= 0:
             self.facility_interaction = None
             self.interaction_latched = False
             return
         if self.interaction_latched:
             return
+        if selected is not None:
+            from .context_actions import nearby_actions
+            if selected.key not in {action.key for action in nearby_actions(self)}:
+                self.facility_interaction = None
+                return
+            alternate = selected.kind == "sabotage"
         progress = self.facility_interaction
-        if progress is not None and progress["position"] == self.player.xy and progress["identity"][3] == alternate:
+        if (selected is None and progress is not None and progress["position"] == self.player.xy
+                and progress["identity"][3] == alternate):
             site = self.facilities_by_id[progress["identity"][0]]
             at_watch = progress["identity"][1] == "watch"
             stock_resource = progress["identity"][4] if len(progress["identity"]) > 4 else None
         else:
-            if (nearby_road_control(self.world, self.player.xy) is not None
+            if selected is not None:
+                site = selected.target
+                at_watch = selected.kind == "watch"
+                stock_resource = selected.resource
+            elif (nearby_road_control(self.world, self.player.xy) is not None
                     or self.inventory.nearby(self.dropped) is not None):
                 self.facility_interaction = None
                 return
-            site = nearby_facility(self.world, self.player.xy)
-            watch = nearby_watch_post(self.world, self.player.xy)
-            at_watch = watch is not None and (site is None or
-                        math.dist(self.player.xy, watch["watch_post"][0])
-                        < math.dist(self.player.xy, site["terminal"]))
-            if at_watch:
-                site = watch
-            stock_resource = None
-            if not alternate and not at_watch:
-                pile = nearby_stack(self)
-                if pile is not None:
-                    candidate = self.facilities_by_id[pile[0]]
-                    if candidate["kind"] in ("warehouse", "hq") and (
-                            site is None or math.dist(self.player.xy, pile[2])
-                            <= math.dist(self.player.xy, site["terminal"])):
-                        site, stock_resource = candidate, pile[1]
+            else:
+                site = nearby_facility(self.world, self.player.xy)
+                watch = nearby_watch_post(self.world, self.player.xy)
+                at_watch = watch is not None and (site is None or
+                            math.dist(self.player.xy, watch["watch_post"][0])
+                            < math.dist(self.player.xy, site["terminal"]))
+                if at_watch:
+                    site = watch
+                stock_resource = None
+                if not alternate and not at_watch:
+                    pile = nearby_stack(self)
+                    if pile is not None:
+                        candidate = self.facilities_by_id[pile[0]]
+                        if candidate["kind"] in ("warehouse", "hq") and (
+                                site is None or math.dist(self.player.xy, pile[2])
+                                <= math.dist(self.player.xy, site["terminal"])):
+                            site, stock_resource = candidate, pile[1]
         if site is None:
             self.facility_interaction = None
             return
         kind = site["kind"]
         action = "stock" if stock_resource else "watch" if at_watch else ("stash" if alternate else "normal") if kind == "safehouse" else (
             "sabotage" if alternate or kind not in ("warehouse", "hq") else "normal")
-        mode = self.inventory.sabotage_mode if action in ("sabotage", "watch", "stock") else "hand"
+        mode = (selected.mode if selected is not None and selected.mode else
+                self.inventory.sabotage_mode if action in ("sabotage", "watch", "stock") else "hand")
         charge_id = site["id"] + ("#watch" if at_watch else f"#stock:{stock_resource}" if stock_resource else "")
         if action in ("sabotage", "watch", "stock") and site["campaign_id"]:
             facility = self.campaign.simulation.state.facilities[site["campaign_id"]]
@@ -457,10 +470,12 @@ class PlaySimulation:
             duration = 1.5
         label = ("C4 설치" if mode == "c4" else "멀티툴 파괴" if mode == "multitool" else "맨손 파괴") if action in ("sabotage", "watch") or action == "stock" and mode == "c4" else (
             "무기 보관함" if action == "stash" else "시설 상자 회수" if action == "stock" else "시설 상호작용")
+        if selected is not None:
+            label = selected.label
         identity = (site["id"], action, mode, alternate, stock_resource)
         if progress is None or progress["identity"] != identity or progress["position"] != self.player.xy:
             progress = {"identity": identity, "elapsed": 0.0, "duration": duration, "label": label,
-                        "binding": "facility_alternate" if alternate else "supplies",
+                        "binding": "supplies" if selected is not None else "facility_alternate" if alternate else "supplies",
                         "position": self.player.xy}
             self.facility_interaction = progress
         progress["elapsed"] = min(duration, progress["elapsed"] + FIXED_DT)
@@ -708,7 +723,7 @@ class PlaySimulation:
 
     def step(self, direction=(0, 0), aim=None, firing=False, sprint=False, *, aiming=False,
              trigger_pressed=False, walking=False, aim_offset=None,
-             interact_held=False, interact_alternate=False):
+             interact_held=False, interact_alternate=False, context_action=None):
         if self.campaign_complete:
             return
         if self.respawn_target is not None:
@@ -784,7 +799,7 @@ class PlaySimulation:
                     sprinting=sprint and not walking)
         self._update_throwables()
         self.update_facility_interaction(interact_held and direction == (0, 0) and not firing,
-                                         alternate=interact_alternate)
+                                         alternate=interact_alternate, selected=context_action)
         self._dispatch()
         self._player_exposure = None
         intents = self.ai.update(self.guards, self.player, self.time, player_motion=player_motion)
@@ -872,13 +887,14 @@ class PlaySimulation:
         self.feedback.update(FIXED_DT, self.danger if self.player.hp > 0 else 0)
         self.campaign.advance_to(self.time)
         self._sync_guards()
+        observe_visible(self)
 
-    def use_door(self):
+    def use_door(self, door_id=None):
         if self.player.hp <= 0:
             return
-        collider = self.world.toggle_door(self.player.xy)
+        collider = self.world.toggle_door(self.player.xy, door_id)
         if collider is None:
-            self.message = "문 가까이에서 F"
+            self.message = "문 가까이에서 상호작용"
             return
         if collider.active and any(collider.rect.expanded(actor.radius).segment_entry(actor.xy, actor.xy) is not None
                                    for actor in [self.player, *self.guards] if actor.hp > 0):
@@ -887,7 +903,6 @@ class PlaySimulation:
         else:
             self.message = "문 닫힘" if collider.active else "문 열림"
             self.events.emit("door_changed", self.time, self.player, door=collider.id, closed=collider.active)
-        observe_visible(self)
             self.events.emit("noise", self.time, self.player, radius=4, strength=0.25, reason="door")
 
     def restock_range(self):
@@ -938,7 +953,7 @@ class PlaySimulation:
             self.message = disable_watch_post(self, watch)
             return
         if self.world.facilities:
-            self.message = "시설 단말·보급 상자 가까이에서 E"
+            self.message = "시설 단말·보급 상자 가까이에서 상호작용"
             return
         if not self.player.loadout and self.kit_available and math.dist(self.player.xy, self.world.safehouse) < 2:
             self.player.loadout = {"ar_a": WeaponState.ready(self.specs["ar_a"])}
@@ -948,7 +963,7 @@ class PlaySimulation:
         elif math.dist(self.player.xy, self.world.crate) <= PICKUP_REACH:
             self.message = f"실제 창고에서 보급품 {self.campaign.take_supplies()}개 확보"
         else:
-            self.message = "보급 상자·무기 가까이에서 E"
+            self.message = "보급 상자·무기 가까이에서 상호작용"
 
     def use_facility_alternate(self):
         if self.player.hp <= 0:

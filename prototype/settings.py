@@ -20,7 +20,7 @@ ACTION_GROUPS = (
              ("fire_mode", "사격 방식"), ("throw", "투척"),
              ("weapon_1", "무기 1"), ("weapon_2", "무기 2"),
              ("weapon_3", "무기 3"), ("weapon_4", "무기 4"))),
-    ("상호작용", (("door", "문"), ("supplies", "보급"),
+    ("상호작용", (("door", "문 단축키"), ("supplies", "상호작용"),
                   ("facility_alternate", "시설 보조 동작"), ("inventory", "가방"),
                   ("detonate", "C4 원격 기폭"),
                   ("map", "지도"), ("minimap", "미니맵"),

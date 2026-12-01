@@ -7,6 +7,7 @@ from pathlib import Path
 from time import perf_counter, sleep
 
 from .ai_scenarios import SCENARIOS
+from .context_actions import execute as execute_context_action, nearby_actions
 from .intelligence import collect as collect_intel
 from .interactions import nearby_facility, nearby_road_control, nearby_watch_post
 from .simulation import FIXED_DT, PlaySimulation
@@ -55,10 +56,10 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
         facility_test = simulation.world.data.get("training_facility", False)
         test_mode = (facility_test or bool(simulation.ai_scenario)) and not simulation.equipment_range
         controls = Controls(settings)
-        camera = PlayCamera(zoom=zoom if zoom is not None else 0.55 if facility_test or test_mode else 1.0)
         if show_tutorial:
             controls.pause_requested = True
             controls.pause_page = "tutorial"
+        camera = PlayCamera(zoom=zoom if zoom is not None else 0.55 if facility_test or test_mode else 1.0)
         controls.debug = test_mode if debug is None else debug
         controls.paused = test_mode if paused is None else paused
         controls.map_open = map_open
@@ -73,6 +74,7 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
         inventory_layout = None
         inventory_layout_until = 0.0
         intel_cursor = 0
+        context_key = None
 
         def focus_respawn_site(site):
             controls.map_navigation.focus(site["position"], simulation.world.bounds,
@@ -84,7 +86,17 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                 simulation.message = f"오디오 재생 불가: {audio.error}"
                 audio_notice_shown = True
             elapsed, previous = min(MAX_SIMULATION_BACKLOG_S, started - previous), started
-            actions = controls.poll(camera, respawn_selecting=simulation.respawn_selecting)
+            context_options = (nearby_actions(simulation) if not (controls.map_open or controls.inventory_open
+                               or controls.intel_open or simulation.respawn_selecting) else ())
+            if context_options:
+                context_index = next((index for index, option in enumerate(context_options)
+                                      if option.key == context_key), 0)
+                context_key = context_options[context_index].key
+            else:
+                context_index = 0
+                context_key = None
+            actions = controls.poll(camera, respawn_selecting=simulation.respawn_selecting,
+                                    context_active=bool(context_options))
             if controls.pause_requested:
                 audio.set_paused(True)
                 audio.play_ui()
@@ -134,6 +146,11 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                         else:
                             simulation.change_respawn_page(value)
             for action in actions:
+                if isinstance(action, tuple) and action[0] == "context_scroll":
+                    if context_options:
+                        context_index = (context_index - action[1]) % len(context_options)
+                        context_key = context_options[context_index].key
+                    continue
                 if action in {"quick_save", "quick_load"}:
                     try:
                         if not simulation.presence:
@@ -267,10 +284,11 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                     elif action == "door":
                         simulation.use_door()
                     elif action == "supplies":
-                        if (nearby_road_control(simulation.world, simulation.player.xy) is not None
-                                or simulation.inventory.nearby(simulation.dropped) is not None
-                                or nearby_facility(simulation.world, simulation.player.xy) is None
-                                and nearby_watch_post(simulation.world, simulation.player.xy) is None):
+                        if context_options:
+                            selected = context_options[context_index]
+                            if not selected.hold:
+                                execute_context_action(simulation, selected)
+                        else:
                             simulation.take_supplies()
                     elif action == "facility_alternate":
                         if nearby_facility(simulation.world, simulation.player.xy) is None:
@@ -317,8 +335,14 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                                     sprint=controls.sprint, aiming=aiming,
                                     trigger_pressed=pressed and not interface_open, walking=controls.walking,
                                     interact_held=(not interface_open and not controls.firing
-                                                   and (controls.interacting or controls.alternate_interacting)),
-                                    interact_alternate=controls.alternate_interacting)
+                                                   and (controls.alternate_interacting or context_options
+                                                        and controls.interacting
+                                                        and context_options[context_index].hold)),
+                                    interact_alternate=controls.alternate_interacting,
+                                    context_action=(context_options[context_index]
+                                                    if context_options and controls.interacting
+                                                    and not controls.alternate_interacting
+                                                    and context_options[context_index].hold else None))
                     last_step_s = perf_counter() - step_started
                     accumulator -= FIXED_DT
                     steps += 1
@@ -359,11 +383,16 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                 inventory_view = layout, controls.mouse, inventory_press
             else:
                 inventory_layout = None
+            context_options = (nearby_actions(simulation) if not (map_open or controls.inventory_open
+                               or controls.intel_open or controls.paused) else ())
+            context_index = next((index for index, option in enumerate(context_options)
+                                  if option.key == context_key), 0)
             renderer.render(simulation, camera, debug=controls.debug, paused=controls.paused,
                             update_ms=update_ms, mouse=None if inventory_view else controls.mouse,
                             map_open=map_open, inventory_view=inventory_view,
                             intel_index=intel_cursor if controls.intel_open else None,
-                            minimap_open=controls.minimap_open, map_navigation=controls.map_navigation)
+                            minimap_open=controls.minimap_open, map_navigation=controls.map_navigation,
+                            context_options=context_options, context_index=context_index)
             count += 1
             # 대기가 길어진 오차를 다음 프레임에 누적하지 않는다.
             frame_deadline += FIXED_DT

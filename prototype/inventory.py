@@ -470,11 +470,40 @@ class FieldInventory:
                 elif self.carried.get(part.id):
                     rows.append((f"{part.name} 장착", ("part", part.id, True)))
             rows.append((f"{player.weapon.spec.name} 내려놓기", ("drop_gun",)))
+        rows.extend(self.local_rows())
+        active_throwable = self.active_throwable
+        site = nearby_facility(play.world, player.xy)
+        safehouse = site["id"] if site and site["kind"] == "safehouse" else None
+        for key, weapon in self.carried_weapons.items():
+            rows.append((f"가방  ·  {weapon.spec.name} 장착", ("equip_bag_gun", key)))
+        for key, count in sorted(self.carried.items()):
+            label = f"가방  ·  {self.item(key)[0]} ×{count}"
+            if key in SABOTAGE_ITEMS:
+                mode = "multitool" if key == MULTITOOL else "c4"
+                status = "선택 중" if self.sabotage_mode == mode else "파괴 도구 선택"
+                rows.append((f"{label}  ·  {status}", ("select_sabotage", mode)))
+            if key.startswith("throwable:"):
+                state = "선택 중 · G 투척" if key == active_throwable else "투척물 선택"
+                rows.append((f"{label}  ·  {state}", ("select_throwable", key)))
+            if (key == AMMO_CRATE and player.weapon and player.weapon.spec.ammo_type in AMMUNITION
+                    and count >= AMMO_USES[player.weapon.spec.ammo_type].ammunition_cost):
+                ammo_type = player.weapon.spec.ammo_type
+                name, _, rounds = AMMUNITION[ammo_type]
+                rows.append((f"{label}  ·  {name} {rounds}발 꺼내기", ("unpack_ammunition", ammo_type)))
+            if key in EQUIPMENT_USES and EQUIPMENT_USES[key].armor_bonus:
+                rows.append((f"{label}  ·  장착", ("equip_armor", key)))
+            if not safehouse:
+                rows.append((f"{label} 내려놓기", ("put", None, key)))
+        return rows
+
+    def local_rows(self):
+        """현장 상호작용 목록과 가방 화면이 공유하는 주변 행동."""
+        play, player = self.play, self.play.player
+        rows = []
         for drop in self._reachable_piles(play.dropped):
             for key, weapon in play.dropped[drop][1].items():
                 rows.append((f"현장  ·  {weapon.spec.name} 회수·교환", ("gun", drop, key)))
-        pile = self.nearby(self.ground)
-        if pile is not None:
+        for pile in self._reachable_piles(self.ground):
             for key, count in sorted(self.ground[pile][1].items()):
                 rows.append((f"현장  ·  {self.item(key)[0]} ×{count} 회수", ("ground", pile, key)))
         cargo = play.transports.nearby_cargo(player)
@@ -498,26 +527,9 @@ class FieldInventory:
             for key, count in sorted(self.stored.get(safehouse, {}).items()):
                 rows.append((f"보관함  ·  {self.item(key)[0]} ×{count} 회수", ("take", safehouse, key)))
             rows.extend(self.safehouse_actions(safehouse))
-        active_throwable = self.active_throwable
-        for key, weapon in self.carried_weapons.items():
-            rows.append((f"가방  ·  {weapon.spec.name} 장착", ("equip_bag_gun", key)))
-        for key, count in sorted(self.carried.items()):
-            label = f"가방  ·  {self.item(key)[0]} ×{count}"
-            if key in SABOTAGE_ITEMS:
-                mode = "multitool" if key == MULTITOOL else "c4"
-                status = "선택 중" if self.sabotage_mode == mode else "파괴 도구 선택"
-                rows.append((f"{label}  ·  {status}", ("select_sabotage", mode)))
-            if key.startswith("throwable:"):
-                state = "선택 중 · G 투척" if key == active_throwable else "투척물 선택"
-                rows.append((f"{label}  ·  {state}", ("select_throwable", key)))
-            if (key == AMMO_CRATE and player.weapon and player.weapon.spec.ammo_type in AMMUNITION
-                    and count >= AMMO_USES[player.weapon.spec.ammo_type].ammunition_cost):
-                ammo_type = player.weapon.spec.ammo_type
-                name, _, rounds = AMMUNITION[ammo_type]
-                rows.append((f"{label}  ·  {name} {rounds}발 꺼내기", ("unpack_ammunition", ammo_type)))
-            if key in EQUIPMENT_USES and EQUIPMENT_USES[key].armor_bonus:
-                rows.append((f"{label}  ·  장착", ("equip_armor", key)))
-            rows.append((f"{label} {'보관' if safehouse else '내려놓기'}", ("put", safehouse, key)))
+            for key, count in sorted(self.carried.items()):
+                rows.append((f"안전가옥  ·  {self.item(key)[0]} ×{count} 보관",
+                             ("put", safehouse, key)))
         return rows
 
     def activate(self, index):
@@ -542,7 +554,7 @@ class FieldInventory:
         elif kind == "select_sabotage":
             self.selected_sabotage_mode = "hand" if self.sabotage_mode == args[0] else args[0]
             label = {"hand": "맨손", "multitool": "멀티툴", "c4": "C4"}[self.selected_sabotage_mode]
-            self.play.message = f"시설 파괴 방식 · {label} · 시설에서 E 또는 Shift+E 길게 누르기"
+            self.play.message = f"시설 파괴 방식 · {label} · 시설 행동 목록에서 선택"
         elif kind == "gun":
             self.take_gun(*args)
         elif kind == "equip_bag_gun":

@@ -51,7 +51,7 @@ class Label:
 class HUD:
     def __init__(self, backend, settings=None):
         self.backend = backend
-        self.bindings = settings.bindings if settings is not None else DEFAULT_BINDINGS
+        self.settings = settings
         self.font_path = str(FONT_PATH)
         self.type = FONT_SIZES
         self.fonts = {size: pico.load_font(self.font_path, size)
@@ -73,6 +73,34 @@ class HUD:
         self._active_threats = set()
         self._threat_exits = {}
         self._threat_simulation = None
+
+    @property
+    def bindings(self):
+        return self.settings.bindings if self.settings is not None else DEFAULT_BINDINGS
+
+    def _draw_context_actions(self, camera, options, selected):
+        visible = 7
+        start = max(0, min(selected - visible // 2, len(options) - visible))
+        rows = options[start:start + visible]
+        left, top = 18, camera.height - 70
+        bottom = top - 46 - len(rows) * 32
+        pico.draw_rectangle(left, bottom, left + 520, top, *PANEL, 220, filled=True)
+        pico.draw_rectangle(left, bottom, left + 520, top, *PANEL_EDGE, 210)
+        key = binding_name(self.bindings["supplies"])
+        header = f"{key} 실행  ·  휠 선택  ·  {selected + 1}/{len(options)}"
+        self.label("context_header", header, 15, ACCENT)
+        self.text("context_header", left + 16, top - 28)
+        for offset, option in enumerate(rows):
+            index = start + offset
+            y = top - 61 - offset * 32
+            if index == selected:
+                pico.draw_rectangle(left + 8, y - 8, left + 512, y + 22,
+                                    *THEME.note_selected, 160, filled=True)
+            label = ("▶ " if index == selected else "  ") + option.label
+            if option.hold:
+                label += " · 길게 누르기"
+            self.label(f"context_row/{offset}", label, 14, TEXT if index == selected else THEME.muted)
+            self.text(f"context_row/{offset}", left + 16, y)
 
     def _draw_map_background(self, world, left, top, width, height):
         if world.map_background_path is None:
@@ -561,7 +589,8 @@ class HUD:
     def render(self, simulation, camera, *, paused, debug, update_ms, draw_ms, map_open=False,
                cache_count=0, search_counts=None, seen_enemies=(), inventory_view=None, intel_index=None,
                minimap_open=True, world_view=None, aim_point=None, weapon_image=None,
-               visible_enemies=(), threat_candidates=(), map_navigation=None, weapon_images=None):
+               visible_enemies=(), threat_candidates=(), map_navigation=None, weapon_images=None,
+               context_options=(), context_index=0):
         self._update_text_scale(camera)
         now = perf_counter()
         if map_open and now >= self.next_update:
@@ -590,6 +619,8 @@ class HUD:
                                 *ACCENT, filled=True)
             pico.draw_rectangle(width - 33, height - 39, width - 28, height - 21,
                                 *ACCENT, filled=True)
+        if context_options and not (map_open or inventory_view is not None or paused):
+            self._draw_context_actions(camera, context_options, context_index)
         if (debug or minimap_open) and not map_open and inventory_view is None:
             self._minimap(simulation, camera, debug, seen_enemies)
         if map_open:
@@ -969,13 +1000,20 @@ class HUD:
             if note.quantity is not None:
                 detail = f"야간 장비 {note.quantity}세트" if op.kind == "equipment" else f"병력 {note.quantity}명"
                 details.append(detail)
+            if note.cargo:
+                cargo = [f"{CARGO_ITEMS[name][0]} {amount}" for name, amount in note.cargo]
+                details.extend("화물  " + " · ".join(cargo[offset:offset + 2])
+                               for offset in range(0, len(cargo), 2))
             details.append(f"{names[note.source]} 기록  {world_clock(note.recorded_at)}")
+            hint = opportunity_hints().get(op.kind)
+            if hint:
+                details.append(hint)
         if note.observed_at is not None:
             details.append(f"마지막 현장 관측  {world_clock(note.observed_at)}")
         for index, detail in enumerate(details):
             key = f"intel_detail/{index}"
             self.label(key, detail, 13, THEME.note_text)
-            self.text(key, left + 20, detail_top - 82 - 27 * index)
+            self.text(key, left + 20, detail_top - 69 - 20 * index)
 
     def close(self):
         self._map_batches.clear()
@@ -988,7 +1026,3 @@ class HUD:
             self.backend.TTF_CloseFont(font.font)
         self.fonts.clear()
         self.scaled_fonts.clear()
-            if note.cargo:
-                cargo = [f"{CARGO_ITEMS[name][0]} {amount}" for name, amount in note.cargo]
-                details.extend("화물  " + " · ".join(cargo[offset:offset + 2])
-                               for offset in range(0, len(cargo), 2))

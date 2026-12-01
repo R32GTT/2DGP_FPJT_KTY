@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "labels": {
+    "door_open": "문 열기",
+    "door_close": "문 닫기",
+    "road_block": "{name} · 수송 차단",
+    "road_open": "{name} · 수송 재개",
+    "intel": "{name} · 작전 기록 확인",
+    "vehicle_intel": "수송 차량 · 현장 관측 기록",
+    "relay": "{name} · 통신 중계기 무력화",
+    "sabotage_hand": "{name} · 맨손 파괴",
+    "sabotage_multitool": "{name} · 멀티툴 파괴",
+    "sabotage_c4": "{name} · C4 설치",
+    "watch_hand": "{name} · 감시초소 맨손 파괴",
+    "watch_multitool": "{name} · 감시초소 멀티툴 파괴",
+    "watch_c4": "{name} · 감시초소 C4 설치",
+    "stock_c4": "{name} · {resource} 상자 C4 설치",
+    "safehouse_kit": "{name} · 예비 무장 확보",
+    "crate": "보급품 확보"
+  },
+  "facility_actions": {
+    "safehouse": ["safehouse_kit"],
+    "warehouse": ["intel", "sabotage"],
+    "hq": ["intel", "relay", "sabotage"],
+    "comms": ["intel", "sabotage"],
+    "garrison": ["sabotage"],
+    "sam": ["sabotage"]
+  }
+}

@@ -34,7 +34,7 @@ class Controls:
         self.inventory_events = []
         self.intel_open = False
 
-    def poll(self, camera, *, respawn_selecting=False):
+    def poll(self, camera, *, respawn_selecting=False, context_active=False):
         actions = []
         self.inventory_events.clear()
         self.map_clicks.clear()
@@ -164,6 +164,8 @@ class Controls:
                                                 sidebar=sidebar)
                 elif self.inventory_open and event.wheel.y:
                     self.inventory_events.append(("wheel", self.mouse, event.wheel.y))
+                elif context_active and event.wheel.y:
+                    actions.append(("context_scroll", event.wheel.y))
                 else:
                     camera.set_zoom(camera.magnification * 1.2 ** event.wheel.y)
         interface_open = self.map_open or self.inventory_open or self.intel_open or respawn_selecting

@@ -237,11 +237,12 @@ class World:
     def visible_colliders(self, rect):
         return self.collider_index.query(rect)
 
-    def toggle_door(self, position):
+    def toggle_door(self, position, door_id=None):
         nearby = Rect(position[0] - 2, position[1] - 2, 4, 4)
         for collider in self.collider_index.query(nearby):
             center = (collider.rect.x + collider.rect.w / 2, collider.rect.y + collider.rect.h / 2)
-            if collider.kind == "door" and math.dist(position, center) <= 1.8:
+            if (collider.kind == "door" and (door_id is None or collider.id == door_id)
+                    and math.dist(position, center) <= 1.8):
                 collider.active = not collider.active
                 self.revision += 1
                 self.navigation.invalidate()
