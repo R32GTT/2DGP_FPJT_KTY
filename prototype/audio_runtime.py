@@ -198,6 +198,7 @@ class _Runtime:
         self.sequence = 0
         self.music = []
         self.prefetched = None
+        self.decoder_candidate = None
         self.music_request = None
         self.last_music_switch = 0.0
         self.loops = {}
@@ -231,6 +232,8 @@ class _Runtime:
                     row["stream"].close()
                 if self.prefetched is not None:
                     self.prefetched[1].close()
+                if self.decoder_candidate is not None:
+                    self.decoder_candidate[1].close()
                 for voice in self.loops.values():
                     voice.stop()
                 if self.filter is not None:
@@ -295,6 +298,9 @@ class _Runtime:
             if self.prefetched is not None:
                 self.prefetched[1].close()
                 self.prefetched = None
+            if self.decoder_candidate is not None:
+                self.decoder_candidate[1].close()
+                self.decoder_candidate = None
             return
         if self.music_request is not None and self.music_request[0] == path and not force:
             return
@@ -313,16 +319,17 @@ class _Runtime:
             if self.prefetched is not None:
                 self.prefetched[1].close()
                 self.prefetched = None
-            try:
-                self.prefetched = (path, self._prepare_music(path))
-            except (OSError, ValueError):
-                self.music_request = None
+            if self.decoder_candidate is None or self.decoder_candidate[0] != path:
+                if self.decoder_candidate is not None:
+                    self.decoder_candidate[1].close()
+                from .audio_stream import AsyncMusicDecoder
+                self.decoder_candidate = (path, AsyncMusicDecoder(path))
 
-    def _prepare_music(self, path):
+    def _prepare_music(self, decoder):
         from openal_py import StreamingSource
         with self.engine.activate() as context:
-            stream = StreamingSource.from_file(context, path, chunk_frames=4096,
-                                               queue_depth=8, looping=True)
+            stream = StreamingSource(context, decoder, chunk_frames=4096,
+                                     queue_depth=8, close_decoder=True)
             try:
                 stream.source.relative = True
                 stream.source.position = (0.0, 0.0, -1.0)
@@ -351,6 +358,19 @@ class _Runtime:
         self.last_music_switch = now
 
     def _tick(self, now, delta):
+        if self.decoder_candidate is not None:
+            path, decoder = self.decoder_candidate
+            if decoder.ready.is_set() and decoder.error is not None:
+                decoder.close()
+                self.decoder_candidate = None
+                self.music_request = None
+            elif decoder.ready.is_set() and decoder.buffered_chunks >= 8:
+                self.decoder_candidate = None
+                try:
+                    self.prefetched = (path, self._prepare_music(decoder))
+                except Exception:
+                    decoder.close()
+                    self.music_request = None
         target = 1.0 if self.paused else 0.0
         self.muffle += max(-delta / 0.22, min(delta / 0.22, target - self.muffle))
         if self.filter is not None:
@@ -362,7 +382,8 @@ class _Runtime:
                 _, _, key, position, floor, immediate = heapq.heappop(self.scheduled)
                 self._play_sfx(key, position, floor, immediate=immediate)
         self._update_loops()
-        if self.music_request is not None and now >= self.music_request[2]:
+        if (self.music_request is not None and self.prefetched is not None
+                and now >= self.music_request[2]):
             path, slot, _ = self.music_request
             self.music_request = None
             try:
@@ -372,7 +393,12 @@ class _Runtime:
         with self.engine.activate():
             for row in list(self.music):
                 stream = row["stream"]
-                stream.update()
+                try:
+                    stream.update()
+                except Exception:
+                    stream.close()
+                    self.music.remove(row)
+                    continue
                 if row["fade_out"] is None:
                     fade = min(1.0, (now - row["started"]) / 1.5)
                 else:
