@@ -49,7 +49,8 @@ class Controls:
                 self.buttons.clear()
                 self.firing = False
                 self.aiming = self.trigger_pending = False
-                self.paused = True
+                self.pause_requested = True
+                self.pause_page = "menu"
                 self.map_navigation.dragging = False
                 self.map_press = None
             elif event.type == sdl2.SDL_KEYDOWN and not event.key.repeat:
