@@ -199,7 +199,8 @@ class Combat:
                                          "surface": "vehicle", "travel_s": math.dist(muzzle, endpoint) / projectile_speed})
                 if victim is not None and victim.team != actor.team:
                     damage = spec.damage_at(math.dist(muzzle, endpoint))
-                    self._damage(victim, damage, time, vehicle_id=truck.id, incoming=angle + math.pi)
+                    self._damage(victim, damage, time, attacker=actor.id,
+                                 vehicle_id=truck.id, incoming=angle + math.pi)
                 elif victim is None:
                     transports.damage_vehicle(truck, spec.damage_at(math.dist(muzzle, endpoint)), endpoint)
                 break
@@ -210,7 +211,8 @@ class Combat:
                 endpoint = (muzzle[0] + (end[0] - muzzle[0]) * hit, muzzle[1] + (end[1] - muzzle[1]) * hit)
                 if victim.team == actor.team:
                     break
-                if self._damage(victim, spec.damage_at(math.dist(muzzle, endpoint)), time):
+                if self._damage(victim, spec.damage_at(math.dist(muzzle, endpoint)), time,
+                                attacker=actor.id):
                     damaged.add(key)
                 ignored_actors.add(key)
             elif wall is not None:

@@ -98,10 +98,12 @@ def use_facility(simulation, facility, *, sabotage=False, method=None):
         if kind == "hq" and not sabotage:
             if not bridge.disable_component(key, "relay_disabled"):
                 return "HQ 통신 중계기가 이미 무력화됨"
+            bridge.simulation.state.record("player_sabotage", facility_id=key)
             _emit_sabotage(simulation, key, facility["terminal"], method=method)
             return "HQ 통신 중계기 무력화 · 외부 증원 차단"
         damage = bridge.damage_facility(key, damage=100 if method else 25,
                                         destroy_inventory=kind == "warehouse")
+        bridge.simulation.state.record("player_sabotage", facility_id=key)
         _emit_sabotage(simulation, key, facility["terminal"], method=method)
         if kind == "warehouse" and damage == 100:
             return f"{facility['name']} 무력화 · 재고 파괴"
@@ -120,6 +122,7 @@ def disable_watch_post(simulation, site, *, method=None):
     state = simulation.campaign.simulation.state
     if state.facilities[key].damage == 100 or not simulation.campaign.disable_component(key, "watch_disabled"):
         return "감시초소가 이미 무력화됨"
+    state.record("player_sabotage", facility_id=key)
     _emit_sabotage(simulation, key, site["watch_post"][0], method=method)
     return "감시초소 무력화"
 

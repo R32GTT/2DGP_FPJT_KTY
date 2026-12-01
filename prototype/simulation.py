@@ -273,6 +273,9 @@ class PlaySimulation:
         events = self.events.drain()
         stops = []
         for event in events:
+            if (event.kind == "killed" and event.data.get("attacker") == self.player.id
+                    and event.data.get("team") == "enemy"):
+                self.campaign.simulation.state.record("player_kill", actor_id=event.source)
             if event.kind == "facility_damaged" and self.presence:
                 key = event.data["facility"]
                 if self.campaign.simulation.state.facilities[key].damage:
@@ -542,7 +545,10 @@ class PlaySimulation:
                 if count:
                     self.campaign.simulation.apply_action({"type": "destroy_stock", "owner_id": site_id,
                                                            "amount": {stock_resource: count}})
+                before = state.facilities[site_id].damage
                 self.campaign.damage_facility(site_id, damage=25)
+                if state.facilities[site_id].damage > before:
+                    state.record("player_sabotage", facility_id=site_id)
                 _emit_sabotage(self, site_id, point, method="c4")
             elif at_watch:
                 disable_watch_post(self, site, method="c4")
