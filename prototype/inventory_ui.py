@@ -107,6 +107,12 @@ def build_inventory_layout(inventory, size, bag_scroll=0, floor_scroll=0):
                                              left + 360, rect[1] + (part_index + 1) * 20),
                                             "-" + part.name, action=("part", part_id, False)))
 
+    throwable = inventory.active_throwable
+    slots.append(InventoryEntry("throwable", (),
+                                (left + 205, top + 425, left + 345, top + 483),
+                                f"{inventory.item(throwable)[0]} ×{inventory.carried[throwable]}"
+                                if throwable else "비어 있음", active=throwable is not None))
+
     bag_rows = []
     for key, weapon in inventory.carried_weapons.items():
         details = tuple("-" + inventory.parts[part].name for part in weapon.attachments.values())

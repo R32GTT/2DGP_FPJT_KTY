@@ -738,6 +738,14 @@ class FieldInventory:
             if target is None or target.zone == "bag":
                 self.activate_action(source.action)
             return
+        if source.zone == "throwable":
+            if target is None:
+                choices = tuple(key for key in self.carried if key.startswith("throwable:"))
+                if choices:
+                    current = self.active_throwable
+                    next_key = choices[(choices.index(current) + 1) % len(choices)]
+                    self.activate_action(("select_throwable", next_key))
+            return
         if source.zone == "slot":
             slot = source.key[0]
             if slot < 0 or not source.weapon_id:
@@ -788,7 +796,9 @@ class FieldInventory:
                 return
             if key not in self.carried:
                 return
-            if self.container and self.container[0] == "safehouse" and (target is None or target.zone == "stash"):
+            if target is not None and target.zone == "throwable" and key.startswith("throwable:"):
+                self.activate_action(("select_throwable", key))
+            elif self.container and self.container[0] == "safehouse" and (target is None or target.zone == "stash"):
                 self.move_stored_item(key, single=shift)
             elif shift or target is not None and target.zone == "floor":
                 self.activate_action(("put", None, key), single=shift)

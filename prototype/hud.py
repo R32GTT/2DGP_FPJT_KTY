@@ -791,6 +791,12 @@ class HUD:
                 self.label(f"{key}_status", entry.details[0], 12, TEXT)
                 self.text(f"{key}_status", entry.rect[2] + 8, height - entry.rect[1] - 37)
                 continue
+            if entry.zone == "throwable":
+                self.label("inventory_throwable_title", "G 투척 · 클릭 변경", 12, TEXT)
+                self.text("inventory_throwable_title", entry.rect[0] + 8, height - entry.rect[1] - 16)
+                self.label("inventory_throwable_name", entry.name, 15, red)
+                self.text("inventory_throwable_name", entry.rect[0] + 8, height - entry.rect[1] - 39)
+                continue
             image = weapon_images.get(entry.weapon_id)
             if image is not None:
                 left, top, right, bottom = entry.rect
