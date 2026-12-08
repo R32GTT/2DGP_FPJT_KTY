@@ -767,7 +767,7 @@ class HUD:
         self.text("inventory_floor_title", layout.floor_box[0] + 5, height - layout.floor_box[1] + 18)
         if layout.container:
             self.label("inventory_container_help", "가방 항목 클릭: 보관 · 보관함 항목 클릭: 꺼내기 · Shift: 1개", 12, TEXT)
-            self.text("inventory_container_help", layout.bag_box[0], height - layout.panel[1] - 27)
+            self.text("inventory_container_help", layout.bag_box[0], height - layout.panel[1] - 10)
         for entry in layout.slots:
             if entry.zone == "attached":
                 key = f"inventory_attached_{entry.key[0]}_{entry.key[1]}"
