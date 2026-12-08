@@ -9,6 +9,7 @@ from time import perf_counter
 import pico2d as pico
 
 from campaign.clock import world_clock
+from .campaign_results import menu_button_rect
 from .geometry import Rect
 from .inventory import BAG_LIMIT, CARGO_ITEMS
 from .intelligence import (MINIMAP_OBSERVATION_SECONDS, OPERATION_NAMES, observed_vehicles,
@@ -657,7 +658,8 @@ class HUD:
                cache_count=0, search_counts=None, seen_enemies=(), inventory_view=None, intel_index=None,
                minimap_open=True, world_view=None, aim_point=None, weapon_image=None,
                visible_enemies=(), threat_candidates=(), map_navigation=None, weapon_images=None,
-               context_options=(), context_index=0, victory_alpha=0.0, victory_result=None):
+               context_options=(), context_index=0, victory_alpha=0.0, victory_result=None,
+               victory_mouse=None):
         self._update_text_scale(camera)
         now = perf_counter()
         if map_open and now >= self.next_update:
@@ -716,9 +718,9 @@ class HUD:
         if inventory_view is not None:
             self._draw_inventory(camera, *inventory_view, weapon_images or {})
         if victory_alpha > 0:
-            self._draw_victory(camera, victory_alpha, victory_result or ())
+            self._draw_victory(camera, victory_alpha, victory_result or (), victory_mouse)
 
-    def _draw_victory(self, camera, alpha, result):
+    def _draw_victory(self, camera, alpha, result, mouse):
         width, height = camera.width, camera.height
         pico.draw_rectangle(0, 0, width, height, 0, 0, 0,
                             round(255 * alpha), filled=True)
@@ -733,6 +735,15 @@ class HUD:
             self.label(key, f"{label}  {value}", 20, TEXT)
             self.text(key, (width - self.labels[key].width) / 2,
                       height / 2 + 28 - index * 36, opacity=opacity)
+        left, top, right, bottom = menu_button_rect((width, height))
+        hovered = mouse is not None and left <= mouse[0] < right and top <= mouse[1] < bottom
+        pico.draw_rectangle(left, height - bottom, right, height - top,
+                            *(PANEL_EDGE if hovered else PANEL), opacity, filled=True)
+        pico.draw_rectangle(left, height - bottom, right, height - top,
+                            *ACCENT, opacity)
+        self.label("victory_menu", "메인 화면으로 돌아가기", 18, TEXT)
+        self.text("victory_menu", (width - self.labels["victory_menu"].width) / 2,
+                  height - (top + bottom) / 2, opacity=opacity)
 
     def _draw_inventory(self, camera, layout, mouse, press, weapon_images):
         red = ACCENT

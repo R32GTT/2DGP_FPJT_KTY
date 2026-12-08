@@ -8,7 +8,7 @@ from time import perf_counter, sleep
 
 from .ai_scenarios import SCENARIOS
 from .context_actions import execute as execute_context_action, nearby_actions
-from .campaign_results import summarize_campaign
+from .campaign_results import VICTORY_FADE_S, menu_button_rect, summarize_campaign
 from .intelligence import collect as collect_intel
 from .interactions import nearby_facility, nearby_watch_post
 from .simulation import FIXED_DT, PlaySimulation
@@ -99,7 +99,15 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
                 context_index = 0
                 context_key = None
             actions = controls.poll(camera, respawn_selecting=simulation.respawn_selecting,
-                                    context_active=bool(context_options))
+                                    context_active=bool(context_options),
+                                    victory_active=simulation.campaign_complete)
+            if (simulation.campaign_complete and victory_started is not None
+                    and started - victory_started >= VICTORY_FADE_S):
+                left, top, right, bottom = menu_button_rect((camera.width, camera.height))
+                if any(left <= x < right and top <= y < bottom for x, y in controls.victory_clicks):
+                    exit_destination = "menu"
+                    controls.running = False
+                    break
             if controls.pause_requested:
                 audio.set_paused(True)
                 audio.play_ui()
@@ -403,7 +411,9 @@ def run_window(simulation, *, frames=0, zoom=None, paused=None, debug=None, map_
             if simulation.campaign_complete and victory_started is None:
                 victory_started = perf_counter()
                 victory_result = summarize_campaign(simulation.campaign.simulation.state)
-            victory_alpha = (min(1.0, (perf_counter() - victory_started) / 1.2)
+                controls.map_open = controls.inventory_open = controls.intel_open = False
+                controls.firing = controls.aiming = controls.trigger_pending = False
+            victory_alpha = (min(1.0, (perf_counter() - victory_started) / VICTORY_FADE_S)
                              if victory_started is not None else 0.0)
             renderer.render(simulation, camera, debug=controls.debug, paused=controls.paused,
                             update_ms=update_ms, mouse=None if inventory_view else controls.mouse,

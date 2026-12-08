@@ -284,7 +284,7 @@ class Renderer:
                inventory_view=None, intel_index=None, minimap_open=True, map_navigation=None, present=True,
                context_options=(), context_index=0, victory_alpha=0.0, victory_result=None):
         started = perf_counter()
-        cursor_visible = inventory_view is not None or map_open
+        cursor_visible = inventory_view is not None or map_open or simulation.campaign_complete
         if cursor_visible != self.cursor_visible:
             self.backend.SDL_ShowCursor(self.backend.SDL_ENABLE if cursor_visible else self.backend.SDL_DISABLE)
             self.cursor_visible = cursor_visible
@@ -609,7 +609,8 @@ class Renderer:
                         visible_enemies=visible_enemies, threat_candidates=threat_candidates,
                         map_navigation=map_navigation, weapon_images=self.guns,
                         context_options=context_options, context_index=context_index,
-                        victory_alpha=victory_alpha, victory_result=victory_result)
+                        victory_alpha=victory_alpha, victory_result=victory_result,
+                        victory_mouse=mouse)
         self.last_draw_ms = (perf_counter() - started) * 1000
         if present:
             pico.update_canvas()

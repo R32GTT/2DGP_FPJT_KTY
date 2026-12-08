@@ -29,15 +29,17 @@ class Controls:
         self.map_navigation = MapNavigation()
         self.map_press = None
         self.map_clicks = []
+        self.victory_clicks = []
         self.minimap_open = True
         self.inventory_open = False
         self.inventory_events = []
         self.intel_open = False
 
-    def poll(self, camera, *, respawn_selecting=False, context_active=False):
+    def poll(self, camera, *, respawn_selecting=False, context_active=False, victory_active=False):
         actions = []
         self.inventory_events.clear()
         self.map_clicks.clear()
+        self.victory_clicks.clear()
         event = sdl2.SDL_Event()
         while sdl2.SDL_PollEvent(ctypes.byref(event)):
             map_active = self.map_open or respawn_selecting
@@ -65,6 +67,8 @@ class Controls:
                     self.pause_requested = True
                     self.pause_page = "menu"
                     self.firing = self.aiming = self.trigger_pending = False
+                elif victory_active:
+                    continue
                 elif key == sdl2.SDLK_F1:
                     self.debug = not self.debug
                 elif key in (sdl2.SDLK_F2, sdl2.SDLK_F3):
@@ -134,6 +138,11 @@ class Controls:
                     self.buttons.add(event.button.button)
                 else:
                     self.buttons.discard(event.button.button)
+                if victory_active:
+                    if (event.type == sdl2.SDL_MOUSEBUTTONUP
+                            and event.button.button == sdl2.SDL_BUTTON_LEFT):
+                        self.victory_clicks.append((event.button.x, event.button.y))
+                    continue
                 if map_active:
                     if event.button.button == sdl2.SDL_BUTTON_LEFT:
                         if event.type == sdl2.SDL_MOUSEBUTTONDOWN:
@@ -158,6 +167,8 @@ class Controls:
                         and event.type == sdl2.SDL_MOUSEBUTTONDOWN and not self.intel_open):
                     self.trigger_pending = True
             elif event.type == sdl2.SDL_MOUSEWHEEL:
+                if victory_active:
+                    continue
                 if map_active and event.wheel.y:
                     self.map_navigation.zoom_at(1.2 ** event.wheel.y, self.mouse,
                                                 (camera.width, camera.height),
@@ -168,7 +179,7 @@ class Controls:
                     actions.append(("context_scroll", event.wheel.y))
                 else:
                     camera.set_zoom(camera.magnification * 1.2 ** event.wheel.y)
-        interface_open = self.map_open or self.inventory_open or self.intel_open or respawn_selecting
+        interface_open = self.map_open or self.inventory_open or self.intel_open or respawn_selecting or victory_active
         self.firing = not interface_open and self.settings.held("fire", self.keys, self.buttons)
         self.aiming = not interface_open and self.settings.held("aim", self.keys, self.buttons)
         return actions
