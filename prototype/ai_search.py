@@ -93,6 +93,13 @@ class SearchController:
                 cue is None or memory.light_at >= cue.at):
             cue = SearchCue("light", memory.light_origin, memory.light_at)
         if cue is not None:
+            previous_sound = previous is not None and previous.kind == "sound"
+            active_sound = previous_sound and brain.search.task.target is not None
+            close_sound = cue.kind == "sound" and math.dist(actor.xy, cue.point) <= 2.5
+            gunshot = cue.kind == "sound" and memory.gunshot_origin is not None
+            if (cue.kind == "sound" and active_sound and not close_sound and not gunshot
+                    and (math.dist(cue.point, previous.point) <= 3.0 or time - previous.at < 1.5)):
+                return
             # 실내를 확인하는 중에는 약한 실외 소리를 후속 단서로 남긴다.
             # 수색이 끝나면 같은 최신 단서를 다음 틱에 다시 평가한다.
             active = brain.search.task.cue

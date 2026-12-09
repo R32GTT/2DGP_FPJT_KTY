@@ -132,9 +132,12 @@ class EnemyAI:
             brain = self.brains[actor.id]
             listener_indoors = None
             for event in noises:
-                if (event.data.get("team") == actor.team
-                        or event.data.get("floor", actor.position.floor) != actor.position.floor
-                        or math.dist(actor.xy, event.position) > event.data["radius"]):
+                friendly = event.data.get("team") == actor.team
+                if (friendly and (event.source == actor.id or event.data.get("reason") != "gunshot"
+                                  or event.data.get("suppressed"))):
+                    continue
+                if (event.data.get("floor", actor.position.floor) != actor.position.floor
+                        or (distance := math.dist(actor.xy, event.position)) > event.data["radius"]):
                     continue
                 transmission = 1.0
                 if indoors and listener_indoors is None:
@@ -147,6 +150,13 @@ class EnemyAI:
                         transmission = 0.7
                     else:
                         continue
+                if friendly:
+                    if distance <= event.data["radius"] * (0.5 + 0.5 * transmission):
+                        brain.memory.ally_gunfire_point = event.position
+                        brain.memory.ally_gunfire_at = event.time
+                        brain.search.look_until = max(brain.search.look_until, event.time + 1.0)
+                        brain.sense_at = min(brain.sense_at, event.time)
+                    continue
                 result = hear(actor, brain.memory, event, self.world.navigation,
                               checked_sound_at=brain.search.checked_sound_at,
                               transmission=transmission)
@@ -154,8 +164,6 @@ class EnemyAI:
                     brain.search.sound_response = result
                     brain.search.sound_response_at = event.time
                 if result in {"new", "renewed"}:
-                    if result == "renewed":
-                        brain.search.task.cue = None
                     brain.search.look_until = event.time + 0.65
                     brain.sense_at = min(brain.sense_at, event.time)
 
@@ -217,11 +225,14 @@ class EnemyAI:
                 # 순찰 방향에서 먼저 확인하고, 발견하지 못했을 때 소리 쪽도 살핀다.
                 fresh_incoming = situation.incoming is not None and time - brain.combat.incoming_at < 1
                 if sample is None and (fresh_incoming or situation.fresh_sound):
-                    look = situation.incoming if fresh_incoming else memory.last_sound
-                    face(actor, look)
-                    actor.facing = turn_toward(previous_facing[actor.id], actor.facing, 1 / 60)
-                    sample = sight_sample(actor, player, self.world.geometry, memory, time=time, reach=reach,
-                                          clear=clear_sight)
+                    look = (situation.incoming if fresh_incoming else
+                            memory.ally_gunfire_point if memory.ally_gunfire_at > memory.sound_heard_at
+                            and time - memory.ally_gunfire_at < 1.0 else memory.last_sound)
+                    if look is not None:
+                        face(actor, look)
+                        actor.facing = turn_toward(previous_facing[actor.id], actor.facing, 1 / 60)
+                        sample = sight_sample(actor, player, self.world.geometry, memory, time=time, reach=reach,
+                                              clear=clear_sight)
                 light = self.light_at(actor, player.position) if sample is not None and self.light_at else 1.0
                 if source is not None and not memory.visible and sight_sample(
                         actor, player, self.world.geometry, memory, time=time, reach=source[1],
@@ -325,7 +336,9 @@ class EnemyAI:
         return (actor.hp <= 0 or not actor.present or actor.transport_boarding or actor.hurt_until > time
                 or brain.combat.suppression >= 0.55 or brain.motion.door_stack is not None
                 or brain.combat.peek_home is not None
-                or (brain.visible and math.dist(actor.xy, brain.memory.last_seen) < 2.0))
+                or brain.visible
+                or (brain.memory.recognition >= NOTICE_THRESHOLD
+                    and time - brain.memory.glimpse_at < 0.5))
 
     def cancel_radio(self, actor, time, reason):
         brain = self.brains.get(actor.id)
@@ -438,6 +451,9 @@ class EnemyAI:
     def _act_tactical(self, actor, brain, actors, intent, situation, time):
         mode, target = brain.tactical_mode, brain.tactical_goal
         threat = brain.tactical_threat
+        if (mode == "pursue" and brain.memory.recognition >= NOTICE_THRESHOLD
+                and time - brain.memory.glimpse_at < 0.5):
+            return None
         if not mode or situation.priority_search and brain.search.priority_cue.kind not in {"seen", "reported"}:
             return None
         if mode == "withdraw":
@@ -460,7 +476,9 @@ class EnemyAI:
 
     def _act_formation(self, actor, brain, actors, intent, situation, time):
         formation = brain.combat.formation
-        if formation is None or situation.urgent or brain.combat.action in {"cover", "peek", "peek_return"}:
+        if (formation is None or situation.urgent or brain.combat.action in {"cover", "peek", "peek_return"}
+                or brain.memory.recognition >= NOTICE_THRESHOLD
+                and time - brain.memory.glimpse_at < 0.5):
             return None
         anchor, goal = formation
         if math.dist(anchor, goal) <= SIGHT_RANGE or (situation.priority_search and brain.search.priority_cue.kind != "seen"):
@@ -564,8 +582,10 @@ class EnemyAI:
         memory = brain.memory
         if not situation.looking_for_sound:
             return None
-        actor.state = "idle"
-        brain.look.point, brain.look.reason = memory.last_sound, "소리 방향 확인"
+        ally_fire = memory.ally_gunfire_at > memory.sound_heard_at and time - memory.ally_gunfire_at < 1.0
+        actor.state = "alert" if ally_fire else "idle"
+        brain.look.point = memory.ally_gunfire_point if ally_fire else memory.last_sound
+        brain.look.reason = "아군 사격 방향 경계" if ally_fire else "소리 방향 확인"
         return ActionPlan(None)
 
     def _act_notice(self, actor, brain, actors, intent, situation, time):

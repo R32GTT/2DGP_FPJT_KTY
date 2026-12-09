@@ -27,6 +27,8 @@ class Knowledge:
     gunshot_origin: tuple | None = None
     sound_priority: float = 0.0
     sound_kind: str = ""
+    ally_gunfire_point: tuple | None = None
+    ally_gunfire_at: float = -1000.0
     light_origin: tuple | None = None
     light_at: float = -1000.0
     light_kind: str = ""
@@ -126,6 +128,9 @@ def hear(actor, memory, event, navigation, *, checked_sound_at, transmission=1.0
     priority = event.data.get("strength", 0.4) * transmission * (1 - distance / radius * 0.4)
     if priority <= 0:
         return "out_of_range"
+    reason = event.data.get("reason", "")
+    close_and_clear = (reason != "gunshot" and distance <= 2.5 and navigation.clear(
+        actor.xy, event.position, clearance=0, ignore_doors=True))
     gunshot = event.data.get("reason") == "gunshot"
     suppressed = gunshot and event.data.get("suppressed", False)
     if suppressed and memory.suspicion < NOTICE_THRESHOLD:
@@ -134,6 +139,8 @@ def hear(actor, memory, event, navigation, *, checked_sound_at, transmission=1.0
             memory.sound_heard_at = event.time
             return "heard"
     memory.suspicion = min(1.0, memory.suspicion + priority)
+    if reason in {"footstep", "door", "reload"} and close_and_clear:
+        memory.suspicion = max(memory.suspicion, NOTICE_THRESHOLD)
     origin = event.position
     if suppressed and distance:
         # 억제 총성은 관측자 기준으로 거칠게 추정하며, 실제 발사 좌표는 기억에 기록하지 않는다.
@@ -142,13 +149,14 @@ def hear(actor, memory, event, navigation, *, checked_sound_at, transmission=1.0
         reach = max(1.5, round(distance / 3) * 3)
         origin = actor.xy[0] + math.cos(bearing) * reach, actor.xy[1] + math.sin(bearing) * reach
     recent_gunshot = memory.gunshot_origin is not None and event.time - memory.sound_heard_at < SOUND_MEMORY_SECONDS
-    reason = event.data.get("reason", "")
     if (reason == "footstep" and memory.sound_kind == reason and memory.last_sound is not None
             and event.time - memory.sound_at < 2 and math.dist(origin, memory.last_sound) < 2
             and priority <= memory.sound_priority * 1.15):
         memory.sound_heard_at = event.time
         return "same_area"
-    if recent_gunshot:
+    nearby_new_sound = (not gunshot and close_and_clear
+                        and math.dist(origin, memory.gunshot_origin) > 2.5) if recent_gunshot else False
+    if recent_gunshot and not nearby_new_sound:
         if not gunshot and memory.sound_at > checked_sound_at and priority < memory.sound_priority:
             return "lower_priority"
         # 비교 기준은 첫 총성의 위치다. 같은 구역의 총성은 조사 목표를 그대로 둔다.

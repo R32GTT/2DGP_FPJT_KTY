@@ -472,6 +472,19 @@ class PrototypeAITests(unittest.TestCase):
 
     def test_quiet_footstep_does_not_replace_an_active_gunshot_investigation(self):
         guard = Actor("guard", Position(0, 0))
+        player = Actor("player", Position(8, 0), team="player")
+        nav = Navigation({}, [], SpatialIndex())
+        events, memory = EventBus(), Knowledge()
+        shot = events.emit("noise", 0, player, radius=15, strength=0.8, reason="gunshot")
+        self.assertEqual(hear(guard, memory, shot, nav, checked_sound_at=-1), "new")
+        player.position.x = 3
+        step = events.emit("noise", 0.1, player, radius=15, strength=0.25, reason="footstep")
+        self.assertEqual(hear(guard, memory, step, nav, checked_sound_at=-1), "lower_priority")
+        self.assertEqual(memory.last_sound, (8, 0))
+        self.assertEqual(hear(guard, memory, step, nav, checked_sound_at=0), "new")
+
+    def test_close_footstep_can_supersede_an_older_distant_gunshot(self):
+        guard = Actor("guard", Position(0, 0))
         player = Actor("player", Position(6, 0), team="player")
         nav = Navigation({}, [], SpatialIndex())
         events, memory = EventBus(), Knowledge()
@@ -479,9 +492,83 @@ class PrototypeAITests(unittest.TestCase):
         self.assertEqual(hear(guard, memory, shot, nav, checked_sound_at=-1), "new")
         player.position.x = 1
         step = events.emit("noise", 0.1, player, radius=15, strength=0.25, reason="footstep")
-        self.assertEqual(hear(guard, memory, step, nav, checked_sound_at=-1), "lower_priority")
-        self.assertEqual(memory.last_sound, (6, 0))
-        self.assertEqual(hear(guard, memory, step, nav, checked_sound_at=0), "new")
+        self.assertEqual(hear(guard, memory, step, nav, checked_sound_at=-1), "new")
+        self.assertEqual(memory.last_sound, (1, 0))
+        self.assertGreaterEqual(memory.suspicion, 0.3)
+
+    def test_near_footstep_behind_wall_does_not_gain_direct_sound_priority(self):
+        geometry = SpatialIndex()
+        geometry.add(Collider("wall", Rect(0.4, -1, 0.2, 2)))
+        guard = Actor("guard", Position(0, 0))
+        player = Actor("player", Position(1, 0), team="player")
+        event = EventBus().emit("noise", 0, player, radius=5, strength=0.25, reason="footstep")
+        memory = Knowledge()
+
+        hear(guard, memory, event, Navigation({}, [], geometry), checked_sound_at=-1)
+
+        self.assertLess(memory.suspicion, 0.3)
+
+    def test_visible_player_interrupts_radio_before_combat_decision(self):
+        geometry = SpatialIndex()
+        world = SimpleNamespace(geometry=geometry, revision=0, navigation=Navigation({}, [], geometry))
+        spec = load_weapons()["ar_a"]
+        guard = Actor("guard", Position(0, 0), active_weapon="ar_a",
+                      loadout={"ar_a": WeaponState.ready(spec)})
+        player = Actor("player", Position(5, 0), team="player")
+        ai = EnemyAI(world, [guard], [[]])
+        brain = ai.brains[guard.id]
+        brain.memory.visible = brain.memory.exposed = True
+        brain.memory.recognition = 1.0
+        brain.memory.vision_at = brain.memory.seen_at = 3.4
+        brain.memory.last_seen = player.xy
+        brain.contact_at = 0.0
+        brain.combat.combat_alert_until = 10.0
+        brain.radio.started_at = 3.0
+
+        ai.update([guard], player, 3.5)
+
+        self.assertEqual(guard.state, "combat")
+        self.assertIsNone(brain.radio.started_at)
+        intent = ai.update([guard], player, 3.9)[guard.id]
+        self.assertTrue(intent.fire)
+
+    def test_ally_gunshot_warns_distant_guard_without_revealing_enemy_position(self):
+        geometry = SpatialIndex()
+        world = SimpleNamespace(geometry=geometry, revision=0, navigation=Navigation({}, [], geometry))
+        guard = Actor("guard", Position(0, 0))
+        ally = Actor("ally", Position(2, 0))
+        player = Actor("player", Position(80, 0), team="player", hp=0)
+        ai = EnemyAI(world, [guard, ally], [[], []])
+        events = EventBus()
+        events.emit("noise", 1.0, ally, radius=20, strength=0.8, reason="gunshot")
+
+        ai.receive([guard, ally], events.drain())
+        ai.update([guard, ally], player, 1.0)
+
+        brain = ai.brains[guard.id]
+        self.assertEqual(guard.state, "alert")
+        self.assertEqual(brain.look.point, ally.xy)
+        self.assertIsNone(brain.memory.last_sound)
+        self.assertIsNone(brain.search.task.target)
+
+    def test_new_weak_sound_waits_until_current_approach_has_settled(self):
+        geometry = SpatialIndex()
+        world = SimpleNamespace(geometry=geometry, revision=0, navigation=Navigation({}, [], geometry))
+        guard = Actor("guard", Position(0, 0))
+        ai = EnemyAI(world, [guard], [[]])
+        brain = ai.brains[guard.id]
+        original = SearchCue("sound", (4, 0), 1.0)
+        brain.search.priority_cue = original
+        brain.search.task.cue = ("sound", original.point, original.at)
+        brain.search.task.target = original.point
+        brain.memory.last_sound, brain.memory.sound_at = (8, 0), 1.2
+
+        ai.search.update_priority_cue(guard, brain, False, True, None, 1.2)
+        self.assertEqual(brain.search.priority_cue, original)
+        self.assertEqual(brain.search.task.target, original.point)
+
+        ai.search.update_priority_cue(guard, brain, False, True, None, 3.0)
+        self.assertEqual(brain.search.priority_cue.point, (8, 0))
 
     def test_squad_does_not_rush_an_exposed_player_after_a_small_step(self):
         simulation, guards = field_approach(2)

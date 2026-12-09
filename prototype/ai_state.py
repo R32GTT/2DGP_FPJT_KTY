@@ -301,7 +301,8 @@ class Situation:
         self.looking_for_sound = not (self.tracking or self.investigating or self.reported) and self.fresh_sound
         self.old_state = actor.state
         self.urgent = actor.hp < 20 or actor.hurt_until > time or combat.suppression >= 0.55
-        self.distant = math.dist(actor.xy, player.xy) > 60 and not (self.investigating or self.confirmed or self.incoming is not None)
+        self.distant = math.dist(actor.xy, player.xy) > 60 and not (
+            self.investigating or self.confirmed or self.incoming is not None or self.fresh_sound)
         self.priority_search = search.investigating_priority
 
 
