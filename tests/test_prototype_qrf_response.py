@@ -76,6 +76,43 @@ class QRFResponseTests(unittest.TestCase):
         play.ai.update(play.guards, play.player, play.time)
         self.assertTrue(all(actor.state in {"search", "combat_guard"} for actor in members))
 
+    def test_redeployment_walks_from_truck_into_facility_patrol(self):
+        play = self.play
+        state = play.campaign.simulation.state
+        operation = next(operation for operation in state.operations.values()
+                         if operation.kind == "redeployment" and operation.destination_id.startswith("region/1"))
+        site = next(site for site in play.world.facilities
+                    if site["campaign_id"] == operation.destination_id)
+        play.player.position = Position(*site["terminal"])
+        arrived_at = None
+        arrival_positions = {}
+        before_completion = {}
+        for _ in range(60 * 70):
+            play.step()
+            if operation.phase == "unloading" and arrived_at is None:
+                arrived_at = play.time
+                self.assertEqual(len(play.transports.trips[operation.id].exits), 1)
+                members = [actor for unit_id in operation.unit_ids for actor in play.roster.by_unit[unit_id]]
+                arrival_positions = {actor.id: actor.xy for actor in members if actor.id in play.transports.trips[operation.id].exits}
+            if operation.phase == "unloading":
+                before_completion = {actor.id: actor.xy for actor in members
+                                     if actor.id in play.transports.trips[operation.id].exits}
+            if operation.phase == "completed" and before_completion:
+                self.assertTrue(all(math.dist(actor.xy, before_completion[actor.id]) < 1
+                                    for actor in members))
+                break
+        self.assertIsNotNone(arrived_at)
+        self.assertEqual(operation.phase, "completed")
+        self.assertTrue(all(actor.present for actor in members))
+        self.assertEqual(len(play.guards), len({actor.id for actor in play.guards}))
+
+        for _ in range(60 * 8):
+            play.step()
+        self.assertTrue(any(len(play.ai.brains[actor.id].patrol) > 1 for actor in members))
+        self.assertTrue(any(math.dist(actor.xy, arrival_positions[actor.id]) > 3
+                            for actor in members if actor.id in arrival_positions))
+        self.assertTrue(any(actor.state == "patrol" for actor in members))
+
 
 if __name__ == "__main__":
     unittest.main()

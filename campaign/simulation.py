@@ -85,7 +85,7 @@ class Simulation:
                     if (region.owner == "enemy" and (operation.kind not in TROOP_TRANSPORTS or target.damage < 100)
                             and (operation.kind != "withdrawal"
                             or (region.control_state == "occupied" and target.damage < 100))):
-                        if operation.kind == "motor_qrf":
+                        if operation.kind in {"motor_qrf", "redeployment"}:
                             operation.phase = "unloading"
                             state.record("arrived", operation_id=operation_id)
                             clock.schedule(state, state.world_time + 2, "unload",
@@ -198,7 +198,7 @@ class Simulation:
                         state.source.next_departure = state.world_time + state.rules["external_departure_interval_s"]
                     set_route(state, operation)
             elif event.kind == "unload" and operation.phase == "unloading":
-                if operation.kind == "motor_qrf":
+                if operation.kind in {"motor_qrf", "redeployment"}:
                     finish_relocation(state, operation)
                     issue_night_gear(state, state.facilities[operation.destination_id])
                 elif handover(state, operation.id):

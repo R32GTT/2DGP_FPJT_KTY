@@ -146,6 +146,8 @@ class TransportCrew:
         self.wrecks = {}
         self.player_vehicle_id = None
         self.player = None
+        self.arrival_goals = {site["campaign_id"]: tuple(site["terminal"])
+                              for site in world.facilities if site.get("campaign_id")}
 
     @staticmethod
     def assign(vehicle_ids, crew):
@@ -196,8 +198,8 @@ class TransportCrew:
             if not ids:
                 continue
             securing = operation.kind == "recapture" and operation.phase == "working"
-            arriving_qrf = operation.kind == "motor_qrf" and operation.phase == "unloading"
-            stopped = securing or arriving_qrf or operation.waiting_reason in {"driver_down", "no_driver", "engine_disabled", "hijacked"}
+            arriving_troops = operation.kind in {"motor_qrf", "redeployment"} and operation.phase == "unloading"
+            stopped = securing or arriving_troops or operation.waiting_reason in {"driver_down", "no_driver", "engine_disabled", "hijacked"}
             moving = view.phase in {"outbound", "returning"} and not stopped
             trucks = [Truck(ids[0], view, view.x, view.y, [], stopped,
                             profile=state.vehicles[ids[0]].profile)]
@@ -254,13 +256,23 @@ class TransportCrew:
                 self.stationary_trucks.extend(trucks)
             if stopped:
                 if any(actor.hp > 0 and actor.id not in trip.exits for truck in trucks for actor in truck.crew):
-                    self._dismount(trip, trucks, seconds, stagger=arriving_qrf)
+                    seated = {actor.id for truck in trucks for actor in truck.crew if actor.id not in trip.exits}
+                    self._dismount(trip, trucks, seconds, stagger=arriving_troops)
+                    if arriving_troops and operation.kind == "redeployment":
+                        goal = self.arrival_goals.get(operation.destination_id)
+                        if goal is not None:
+                            for truck in trucks:
+                                for actor in truck.crew:
+                                    if actor.id in seated and actor.id in trip.exits:
+                                        brain = self.ai.brains[actor.id]
+                                        brain.patrol, brain.waypoint = [goal], 0
+                                        brain.resupply_at = seconds + 20
                 self.dismounted.extend(actor for truck in trucks for actor in truck.crew
                                        if actor.hp > 0 and actor.id in trip.exits)
         for key in tuple(self.trips):
             operation = state.operations[key]
             if operation.phase not in VISIBLE_PHASES:
-                if operation.kind == "motor_qrf" and operation.phase == "completed":
+                if operation.kind in {"motor_qrf", "redeployment"} and operation.phase == "completed":
                     for crew in self.trips[key].seats.values():
                         for actor in crew:
                             if actor.id in self.trips[key].exits:
@@ -274,7 +286,7 @@ class TransportCrew:
                     dismounted_ids.add(actor.id)
         for key, trip in self.trips.items():
             operation = state.operations[key]
-            if operation.kind == "motor_qrf" and operation.phase == "unloading":
+            if operation.kind in {"motor_qrf", "redeployment"} and operation.phase == "unloading":
                 self.roster.in_transit.update(trip.exits)
         visible = {truck.id for truck in self.trucks}
         for vehicle_id in tuple(self.poses):
