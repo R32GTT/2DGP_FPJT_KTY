@@ -158,15 +158,17 @@ class TransportCrew:
                     and all(math.dist(point, other) >= 0.7 for other in occupied)):
                 yield point
 
-    def _dismount(self, trip, trucks, seconds):
+    def _dismount(self, trip, trucks, seconds, *, stagger=False):
         if trip.stopped_at is None:
             trip.stopped_at = seconds
         occupied = [actor.xy for actor in self.roster.sync() if actor.hp > 0]
         occupied.extend(actor.xy for truck in trucks for actor in truck.crew
                         if actor.hp > 0 and actor.id in trip.exits)
         for truck in trucks:
-            for actor in truck.crew:
+            for index, actor in enumerate(truck.crew):
                 if actor.hp <= 0 or actor.id in trip.exits:
+                    continue
+                if stagger and seconds - trip.stopped_at < index * 0.25:
                     continue
                 point = next(self._exit_points(truck, occupied), None)
                 if point is None:
@@ -194,7 +196,8 @@ class TransportCrew:
             if not ids:
                 continue
             securing = operation.kind == "recapture" and operation.phase == "working"
-            stopped = securing or operation.waiting_reason in {"driver_down", "no_driver", "engine_disabled", "hijacked"}
+            arriving_qrf = operation.kind == "motor_qrf" and operation.phase == "unloading"
+            stopped = securing or arriving_qrf or operation.waiting_reason in {"driver_down", "no_driver", "engine_disabled", "hijacked"}
             moving = view.phase in {"outbound", "returning"} and not stopped
             trucks = [Truck(ids[0], view, view.x, view.y, [], stopped,
                             profile=state.vehicles[ids[0]].profile)]
@@ -251,11 +254,17 @@ class TransportCrew:
                 self.stationary_trucks.extend(trucks)
             if stopped:
                 if any(actor.hp > 0 and actor.id not in trip.exits for truck in trucks for actor in truck.crew):
-                    self._dismount(trip, trucks, seconds)
+                    self._dismount(trip, trucks, seconds, stagger=arriving_qrf)
                 self.dismounted.extend(actor for truck in trucks for actor in truck.crew
                                        if actor.hp > 0 and actor.id in trip.exits)
         for key in tuple(self.trips):
-            if state.operations[key].phase not in VISIBLE_PHASES:
+            operation = state.operations[key]
+            if operation.phase not in VISIBLE_PHASES:
+                if operation.kind == "motor_qrf" and operation.phase == "completed":
+                    for crew in self.trips[key].seats.values():
+                        for actor in crew:
+                            if actor.id in self.trips[key].exits:
+                                actor.last_node = operation.destination_node
                 del self.trips[key]
         dismounted_ids = {actor.id for actor in self.dismounted}
         for trip in self.trips.values():
@@ -263,6 +272,10 @@ class TransportCrew:
                 if actor.hp > 0 and actor.id in trip.exits and actor.id not in dismounted_ids:
                     self.dismounted.append(actor)
                     dismounted_ids.add(actor.id)
+        for key, trip in self.trips.items():
+            operation = state.operations[key]
+            if operation.kind == "motor_qrf" and operation.phase == "unloading":
+                self.roster.in_transit.update(trip.exits)
         visible = {truck.id for truck in self.trucks}
         for vehicle_id in tuple(self.poses):
             if vehicle_id not in visible and vehicle_id != self.player_vehicle_id:

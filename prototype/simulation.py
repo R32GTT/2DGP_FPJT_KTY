@@ -287,7 +287,7 @@ class PlaySimulation:
                 point = event.data.get("point", event.position)
                 result = self.campaign.report_facility_attack(key, point, event.time)
                 if result is not None:
-                    self.presence.alert_headquarters(region, point, event.time, key)
+                    self.presence.alert_region(region, point, event.time, key)
             if event.kind == "killed" and event.source in self.roster.by_id:
                 actor = self.roster.by_id[event.source]
                 if "vehicle_id" not in event.data:
@@ -324,7 +324,8 @@ class PlaySimulation:
                 self.transports.react_to_stop(truck, self.time, incoming)
             events.extend(self.events.drain())
         else:
-            self.guards = self.roster.sync() + [actor for actor in self.transports.dismounted if actor.hp > 0]
+            self.guards = self.roster.sync() + [actor for actor in self.transports.dismounted
+                                                 if actor.hp > 0 and not actor.present]
         self.ai.receive(self.guards, events)
         self.feedback.receive(events)
         if any(event.kind == "killed" and event.source == "player" for event in events):
@@ -340,7 +341,8 @@ class PlaySimulation:
         if self.presence:
             self.presence.prepare(self.time, self.player.xy)
         self.transports.sync(self.time)
-        self.guards = self.roster.sync(restore=restore) + self.transports.dismounted
+        self.guards = self.roster.sync(restore=restore) + [actor for actor in self.transports.dismounted
+                                                            if not actor.present]
         active = {actor.id for actor in self.guards}
         for actor in previous:
             if actor.id not in active:
@@ -383,7 +385,7 @@ class PlaySimulation:
                                                predicted=estimated_radius > 0, radius_m=estimated_radius)
                   if self.presence else None)
         if result is not None and self.presence:
-            self.presence.alert_headquarters(region, point, seconds, actor.id)
+            self.presence.alert_region(region, point, seconds, actor.id)
         self.events.emit("radio_completed", seconds, actor, report=point, radius=estimated_radius)
         previous = self.alarms.get(region)
         if previous is None or previous.until <= seconds:
@@ -422,6 +424,8 @@ class PlaySimulation:
 
     def raise_facility_alarm(self, facility_id, point):
         region = self.campaign.simulation.state.facilities[facility_id].region_id
+        if self.presence:
+            self.presence.alert_region(region, point, self.time, self.player.id)
         previous = self.alarms.get(region)
         until = max(previous.until if previous else 0, self.time + ALARM_SECONDS)
         self.alarms[region] = RegionAlarm(tuple(point), until, tuple(point))

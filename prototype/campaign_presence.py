@@ -80,17 +80,20 @@ class CampaignPresence:
             if actor is not None and actor.hp <= 0:
                 self.record_role_loss(actor)
 
-    def alert_headquarters(self, region_id, point, seconds, source):
+    def alert_region(self, region_id, point, seconds, source):
         command = self.bridge.local_command(region_id)
         if command is None:
             return
         state = self.bridge.simulation.state
+        nodes = {state.facilities[key].node_id for key in state.regions[region_id].facility_ids}
+        if not self.bridge.has_signal(region_id):
+            nodes = {command.node_id}
         responders = []
         for actor in self.roster.actors:
             unit = state.units.get(actor.source_unit)
             brain = self.ai.brains.get(actor.id)
             if (actor.id == source or not actor.present or actor.hp <= 0 or brain is None or brain.visible
-                    or unit is None or unit.node_id != command.node_id or unit.status != "available"
+                    or unit is None or unit.node_id not in nodes or unit.status != "available"
                     or actor.id in self.roles and self.roles[actor.id][1] == "commander_lost"):
                 continue
             responders.append(actor)
@@ -109,6 +112,8 @@ class CampaignPresence:
             brain.memory.reported, brain.memory.reported_at = point, seconds
             brain.memory.report_source = source
             brain.combat.combat_alert_until = seconds + COMBAT_ALERT_SECONDS
+            brain.search.next_sweep_at = 0.0
+            brain.sense_at = min(brain.sense_at, seconds)
 
     def resupply(self, actor, brain, seconds):
         weapon = actor.weapon
@@ -287,8 +292,10 @@ class CampaignPresence:
         if self._orders_at != state.world_time:
             self._orders_at = state.world_time
             self.completed = [operation for kind in sorted(QRF_OPERATIONS) for operation in state.operations_of_kind(kind)
-                              if operation.phase == "completed" and operation.report_xy is not None
-                              and seconds - operation.completed_at <= COMBAT_ALERT_SECONDS]
+                              if operation.report_xy is not None and (
+                                  operation.kind == "motor_qrf" and operation.phase == "unloading"
+                                  or operation.phase == "completed"
+                                  and seconds - operation.completed_at <= COMBAT_ALERT_SECONDS)]
             self.completed.sort(key=lambda op: int(op.id[10:]))
             active = {operation.id for operation in self.completed}
             self.received = {key for key in self.received if key[0] in active}
@@ -310,7 +317,8 @@ class CampaignPresence:
                     brain.incident = operation.id
                     brain.memory.reported, brain.memory.reported_at = targets[actor.id], float(operation.created_at)
                     brain.memory.report_source = operation.id
-                    brain.combat.combat_alert_until = operation.completed_at + COMBAT_ALERT_SECONDS
+                    start = operation.completed_at if operation.phase == "completed" else seconds
+                    brain.combat.combat_alert_until = start + COMBAT_ALERT_SECONDS
                     brain.patrol, brain.waypoint = [actor.xy], 0
                     self.received.add((operation.id, actor.id))
 
