@@ -21,6 +21,9 @@ ASSETS = ROOT / "assets" / "mainscreen"
 FMOD_LOGO = ASSETS / "fmod_logo_white.png"
 FMOD_CREDIT = "Made using FMOD Studio by Firelight Technologies Pty Ltd."
 FMOD_SPLASH_SECONDS = 3.2
+MUSIC_CREDIT = "Music by Avery Alexander"
+MUSIC_CHANNEL = "https://www.youtube.com/@Avery_Alexander"
+MUSIC_CREDIT_SECONDS = 3.2
 ITEMS = (("new_game", "새 게임"), ("continue", "이어하기"),
          ("settings", "설정"), ("quit", "종료"))
 ITEM_CENTERS = (450, 600, 750, 900)
@@ -227,12 +230,46 @@ def show_fmod_splash(backend, *, duration=FMOD_SPLASH_SECONDS):
         hud.close()
 
 
+def show_music_credit_splash(backend, *, duration=MUSIC_CREDIT_SECONDS):
+    """Show the music attribution after FMOD and before the main screen."""
+    width, height = CANVAS_SIZE
+    backend.SDL_RenderSetLogicalSize(backend.renderer, width, height)
+    hud = HUD(backend)
+    hud.label("music/artist", MUSIC_CREDIT, 32, THEME.white)
+    hud.label("music/channel", MUSIC_CHANNEL, 20, THEME.white)
+    artist_width = hud.labels["music/artist"].width
+    channel_width = hud.labels["music/channel"].width
+    started = perf_counter()
+    try:
+        while True:
+            frame_start = perf_counter()
+            elapsed = frame_start - started
+            if elapsed >= duration:
+                return True
+            alpha = max(0.0, min(1.0, elapsed / 0.4, (duration - elapsed) / 0.4))
+            backend.SDL_SetRenderDrawColor(backend.renderer, 0, 0, 0, 255)
+            backend.SDL_RenderClear(backend.renderer)
+            opacity = round(alpha * 255)
+            hud.text("music/artist", (width - artist_width) / 2, height / 2 + 20, opacity=opacity)
+            hud.text("music/channel", (width - channel_width) / 2, height / 2 - 30, opacity=opacity)
+            pico.update_canvas()
+            event = sdl2.SDL_Event()
+            while sdl2.SDL_PollEvent(ctypes.byref(event)):
+                if event.type == sdl2.SDL_QUIT:
+                    return False
+            remaining = FRAME_SECONDS - (perf_counter() - frame_start)
+            if remaining > 0:
+                sleep(remaining)
+    finally:
+        hud.close()
+
+
 def run_main_screen(*, frames=0):
     """메인 화면의 첫 진입점을 실행한다. frames는 화면 검증용 제한이다."""
     open_canvas(pico, *CANVAS_SIZE, sync=True)
     import importlib
     backend = importlib.import_module("pico2d.pico2d")
-    if not show_fmod_splash(backend):
+    if not show_fmod_splash(backend) or not show_music_credit_splash(backend):
         pico.close_canvas()
         return "quit"
     screen = MainScreen(backend)
@@ -276,7 +313,7 @@ def run_frontend(*, frames=0):
     open_canvas(pico, *CANVAS_SIZE, sync=True)
     import importlib
     backend = importlib.import_module("pico2d.pico2d")
-    if not show_fmod_splash(backend):
+    if not show_fmod_splash(backend) or not show_music_credit_splash(backend):
         pico.close_canvas()
         return "quit"
     audio = AudioController(settings)
